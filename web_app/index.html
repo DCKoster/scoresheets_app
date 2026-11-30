@@ -16,15 +16,17 @@
         <div>
           <h1>Scoresheets</h1>
         </div>
-        <button id="language" class="language-toggle" type="button" aria-label="Switch to Dutch">🇬🇧 EN</button>
+        <div class="header-actions">
+          <button id="language" class="language-toggle" type="button" aria-label="Switch to Dutch">EN</button>
+          <button id="group-show-login" class="secondary" type="button" aria-controls="group-login" data-i18n="cloud.signIn">Sign in</button>
+        </div>
       </header>
 
-      <section class="card cloud-panel" aria-label="Groups" data-i18n-aria-label="cloud.groups">
+      <section id="group-panel" class="card cloud-panel hidden" aria-label="Groups" data-i18n-aria-label="cloud.groups">
         <div class="cloud-controls">
           <span id="group-account"></span>
           <label id="group-choice-label" for="group-choice" class="visually-hidden" data-i18n="cloud.groups">Groups</label>
           <select id="group-choice" class="hidden"></select>
-          <button id="group-show-login" class="secondary" type="button" data-i18n="cloud.signIn">Sign in</button>
           <button id="group-admin-toggle" class="secondary hidden" type="button" aria-expanded="false" aria-controls="group-admin" data-i18n="cloud.manage">Manage groups</button>
           <button id="group-refresh" class="secondary hidden" type="button" data-i18n="cloud.syncNow">Sync now</button>
           <button id="group-sign-out" class="secondary hidden" type="button" data-i18n="cloud.signOut">Sign out</button>

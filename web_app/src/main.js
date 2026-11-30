@@ -52,7 +52,7 @@ function localized(key, parameters = {}) {
 }
 
 function updateLanguageButton() {
-  dom.language.textContent = i18n.locale === 'nl' ? '🇳🇱 NL' : '🇬🇧 EN';
+  dom.language.textContent = i18n.locale.toUpperCase();
   dom.language.setAttribute('aria-label', i18n.t('language.switchTo'));
 }
 

@@ -36,13 +36,11 @@ body {
 h1, h2, h3 { color: var(--text); line-height: 1.2; }
 h1 { margin: 0; font-size: clamp(2rem, 5vw, 2.75rem); letter-spacing: -.035em; }
 h2 { margin-top: 0; }
-.app-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.app-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.header-actions { display: flex; gap: 8px; margin-inline-start: auto; }
+.header-actions button { width: auto; min-width: 44px; margin-top: 0; padding-inline: 8px; white-space: nowrap; }
 .subtitle { margin: 5px 0 0; color: var(--muted); font-weight: 600; }
 .language-toggle {
-  width: auto;
-  min-width: 76px;
-  margin-top: 0;
-  white-space: nowrap;
   background: var(--card-alt);
   color: var(--text);
   border: 1px solid var(--border-strong);
@@ -332,8 +330,8 @@ summary { border-radius: 4px; }
   .statistics-table-scroll .statistics-leaderboard td::before { content: none; }
 }
 @media (max-width: 390px) {
-  .app-header { align-items: center; }
-  h1 { font-size: 1.9rem; }
+  .app-header, .header-actions { gap: 4px; }
+  h1 { font-size: clamp(1.25rem, calc(14vw - 1.5rem), 1.9rem); }
   .subtitle { font-size: .9rem; }
   .button-row { flex-wrap: wrap; }
   .button-row button { flex-basis: 100%; }

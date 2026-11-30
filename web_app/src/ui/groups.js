@@ -17,8 +17,10 @@ function button(label, callback) {
 
 export function installGroups({ i18n, show, report, canSwitch }) {
   const byId = (id) => document.getElementById(id);
+  const panel = byId('group-panel');
   const choice = byId('group-choice');
   const login = byId('group-login');
+  const loginButton = byId('group-show-login');
   const credentials = byId('group-account');
   const owner = byId('group-admin');
   const status = byId('group-status');
@@ -67,7 +69,7 @@ export function installGroups({ i18n, show, report, canSwitch }) {
     byId('group-admin-toggle').classList.toggle('hidden', !ownerActive);
     byId('group-refresh').classList.toggle('hidden', !account || !online);
     byId('group-sign-out').classList.toggle('hidden', !account);
-    byId('group-show-login').classList.toggle('hidden', Boolean(account) && connection !== 'expired' || loginOpen);
+    loginButton.classList.toggle('hidden', (Boolean(account) && connection !== 'expired') || loginOpen);
     credentials.textContent = account?.name ?? '';
     choice.classList.toggle('hidden', !account);
     byId('group-choice-label').classList.toggle('hidden', !account);
@@ -81,6 +83,7 @@ export function installGroups({ i18n, show, report, canSwitch }) {
     choice.value = selected;
     login.classList.toggle('hidden', !loginOpen);
     status.textContent = issue ? t(issue) : account && connection !== 'online' ? t(`cloud.${connection}`) : '';
+    panel.classList.toggle('hidden', !account && !loginOpen && !issue);
     renderMembers();
     renderPending();
   }
@@ -244,13 +247,18 @@ export function installGroups({ i18n, show, report, canSwitch }) {
     return syncing;
   }
 
-  byId('group-show-login').addEventListener('click', () => {
+  loginButton.addEventListener('click', () => {
     loginOpen = true;
     login.elements.username.value = account?.username ?? '';
     draw();
     (account?.username ? login.elements.code : login.elements.username).focus();
   });
-  byId('group-cancel-login').addEventListener('click', () => { loginOpen = false; login.reset(); draw(); });
+  byId('group-cancel-login').addEventListener('click', () => {
+    loginOpen = false;
+    login.reset();
+    draw();
+    loginButton.focus();
+  });
   choice.addEventListener('change', () => handle(() => switchTo(choice.value)));
   byId('group-refresh').addEventListener('click', () => sync());
   byId('group-admin-toggle').addEventListener('click', (event) => {
