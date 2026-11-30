@@ -10,17 +10,36 @@ function element(tag, text, className) {
 
 function scoreInputs(participants, values = {}, onChange = () => {}, allowFormula = false, categories = []) {
   const container = element('div');
-  participants.forEach((participant) => {
-    const row = element('div', undefined, 'inline-grid');
-    row.append(element('span', participant.displayName));
-    if (categories.length) {
-      const categoryGrid = element('div', undefined, 'category-input-grid');
-      categories.forEach((category) => { const input = element('input'); input.type = allowFormula ? 'text' : 'number'; input.inputMode = 'decimal'; input.placeholder = category; input.dataset.participantId = participant.id; input.dataset.category = category; input.value = values[participant.id]?.[category] ?? ''; input.addEventListener('input', () => onChange(readInputs(container))); categoryGrid.append(input); });
-      row.append(categoryGrid);
-    } else {
-      const input = element('input'); input.type = allowFormula ? 'text' : 'number'; input.inputMode = 'decimal'; input.dataset.participantId = participant.id; input.value = values[participant.id] ?? ''; input.addEventListener('input', () => onChange(readInputs(container))); row.append(input);
+  const scoreInput = (participant, category) => {
+    const input = element('input');
+    input.type = allowFormula ? 'text' : 'number';
+    input.inputMode = 'decimal';
+    input.dataset.participantId = participant.id;
+    if (category !== undefined) {
+      input.dataset.category = category;
     }
-    container.append(row);
+    input.value = (category === undefined ? values[participant.id] : values[participant.id]?.[category]) ?? '';
+    input.addEventListener('input', () => onChange(readInputs(container)));
+    return input;
+  };
+
+  participants.forEach((participant) => {
+    if (!categories.length) {
+      const row = element('label', undefined, 'inline-grid');
+      row.append(element('span', participant.displayName), scoreInput(participant));
+      container.append(row);
+      return;
+    }
+
+    const card = element('fieldset', undefined, 'score-category-card');
+    const categoryGrid = element('div', undefined, 'category-input-grid');
+    for (const category of categories) {
+      const label = element('label');
+      label.append(element('span', category), scoreInput(participant, category));
+      categoryGrid.append(label);
+    }
+    card.append(element('legend', participant.displayName), categoryGrid);
+    container.append(card);
   });
   return container;
 }
@@ -36,7 +55,13 @@ function renderTotals(container, session, engine, i18n) {
   const totals = engine.calculateTotals(session.entries, session.participants, session.scoreCategories ?? []);
   session.totals = totals;
   const names = new Map(session.participants.map((participant) => [participant.id, participant.displayName]));
-  rankTotals(totals, session.scoring.ranking).forEach(([id, score]) => container.append(element('div', `${names.get(id)}: ${score}`)));
+  const rows = element('dl', undefined, 'score-totals');
+  for (const [id, score] of rankTotals(totals, session.scoring.ranking)) {
+    const row = element('div');
+    row.append(element('dt', names.get(id)), element('dd', score));
+    rows.append(row);
+  }
+  container.append(rows);
   if (session.scoreCategories?.length && engine.calculateCategoryTotals) {
     container.append(element('h4', i18n.t('session.categoryTotals')));
     const breakdown = engine.calculateCategoryTotals(session.entries, session.participants, session.scoreCategories);

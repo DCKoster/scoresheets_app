@@ -6,15 +6,18 @@
   --text: #18211e;
   --muted: #52605a;
   --border: #cfc7b2;
-  --border-strong: #a99f87;
-  --primary: #1f6feb;
+  --border-strong: #857d67;
+  --primary: #195fca;
   --primary-dark: #1557b7;
   --primary-soft: #e5eefc;
   --family: #8f9d6a;
   --family-soft: #e7eadb;
   --ok: #187047;
   --danger: #b4233f;
-  --secondary: #53645e;
+  --secondary: #354a42;
+  --disabled-bg: #e5e2d9;
+  --disabled-ink: #5f645e;
+  --disabled-border: #c9c6bc;
   --focus: #0b5bd3;
   --shadow: 0 2px 0 rgb(85 73 46 / 13%), 0 10px 30px rgb(65 56 38 / 9%);
 }
@@ -36,7 +39,8 @@ body {
 h1, h2, h3 { color: var(--text); line-height: 1.2; }
 h1 { margin: 0; font-size: clamp(2rem, 5vw, 2.75rem); letter-spacing: -.035em; }
 h2 { margin-top: 0; }
-.app-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.app-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+dk-home-lemur { --dk-lemur-focus-ring: var(--focus); }
 .header-actions { display: flex; gap: 8px; margin-inline-start: auto; }
 .header-actions button { width: auto; min-width: 44px; margin-top: 0; padding-inline: 8px; white-space: nowrap; }
 .subtitle { margin: 5px 0 0; color: var(--muted); font-weight: 600; }
@@ -55,6 +59,7 @@ h2 { margin-top: 0; }
   box-shadow: 0 2px 0 rgb(85 73 46 / 12%);
   font-size: .94rem;
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 .tab:hover { background: #eee8d8; border-color: var(--border-strong); }
 .tab.is-active { background: var(--primary); color: #fff; border-color: var(--primary-dark); box-shadow: inset 0 -2px rgb(0 0 0 / 12%); }
@@ -101,17 +106,18 @@ button {
   font-weight: 700;
 }
 button:hover { background: var(--primary-dark); }
-button:active { box-shadow: inset 0 2px 3px rgb(0 0 0 / 18%); transform: translateY(1px); }
+button:where(:enabled):active { box-shadow: inset 0 2px 3px rgb(0 0 0 / 18%); transform: translateY(1px); }
 button.accent { background: var(--ok); border-color: #105334; }
-button.accent:hover { background: #105d3a; }
+button.accent:enabled:hover { background: #105d3a; }
 button.delete { background: var(--danger); border-color: #861a30; }
-button.delete:hover { background: #8f1c33; }
-button.secondary { background: var(--secondary); border-color: #3b4b46; }
-button.secondary:hover { background: #3f504a; }
+button.delete:enabled:hover { background: #8f1c33; }
+button.secondary, .history-import { background: var(--card-alt); border-color: #7f897e; color: var(--secondary); }
+button.secondary { box-shadow: 0 2px 0 rgb(85 73 46 / 12%); }
+button.secondary:enabled:hover, .history-import:hover { background: var(--family-soft); border-color: #667460; }
 button:disabled, input:disabled, select:disabled {
-  border-color: #c9c6bc;
-  background: #e5e2d9;
-  color: #686c68;
+  border-color: var(--disabled-border);
+  background: var(--disabled-bg);
+  color: var(--disabled-ink);
   box-shadow: none;
   cursor: not-allowed;
   opacity: 1;
@@ -123,7 +129,24 @@ button:disabled, input:disabled, select:disabled {
 .error { padding: 12px; border: 1px solid #d14159; border-radius: 8px; background: #fbe4e7; color: #7d1428; font-weight: 600; }
 details { margin: 8px 0; }
 summary { border-radius: 4px; }
-.inline-grid { display: grid; grid-template-columns: 1fr 120px; gap: 8px; align-items: center; margin-top: 8px; }
+.inline-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(96px, 132px); gap: 8px; align-items: center; margin-top: 8px; }
+.inline-grid > span, .score-totals dt, .round-row > span { overflow-wrap: anywhere; }
+.inline-grid input, .category-input-grid input { min-width: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.score-category-card {
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 6px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card-alt);
+}
+.score-category-card legend { max-width: 100%; padding-inline: 4px; font-weight: 750; overflow-wrap: anywhere; }
+.category-input-grid label { margin: 0; font-size: .9rem; }
+.category-input-grid label span { display: block; margin-bottom: 4px; overflow-wrap: anywhere; }
+.score-totals { margin: 0; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card-alt); }
+.score-totals > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding-block: 7px; }
+.score-totals > div + div { border-top: 1px dashed var(--border); }
+.score-totals dd { margin: 0; font-weight: 800; font-variant-numeric: tabular-nums; }
 .winner-picker { border: 0; margin: 12px 0; padding: 0; }
 .winner-picker legend { margin-bottom: 6px; font-weight: 700; }
 .winner-option { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-weight: 400; }
@@ -164,12 +187,19 @@ summary { border-radius: 4px; }
 .mario-track-combobox { flex: 1; min-width: 0; }
 .mario-track-combobox input { width: 100%; margin: 0; }
 .mario-item-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
-.mario-item-button { min-height: 56px; margin: 0; transition: background-color .15s ease, box-shadow .15s ease, color .15s ease, transform .15s ease; }
+.mario-item-button { min-height: 56px; margin: 0; overflow-wrap: anywhere; transition: background-color .15s ease, box-shadow .15s ease, color .15s ease, transform .15s ease; }
 .mario-item-button:not(.is-selected) { border-color: #313d38; background: #33403b; color: #f0f2ed; box-shadow: inset 0 3px 7px rgb(0 0 0 / 32%); }
 .mario-item-button:not(.is-selected):hover { background: #26332e; color: #fff; }
 .mario-item-button.is-selected { border-color: #71804e; background: var(--family); color: var(--text); box-shadow: 0 0 0 3px #dce1ca, 0 3px 7px rgb(74 84 51 / 30%); transform: translateY(-1px); }
 .mario-item-button.is-selected:hover { background: #9fab7f; }
-.mario-item-button:disabled:not(.is-selected) { border-color: #c9c6bc; background: #e5e2d9; color: #686c68; box-shadow: none; }
+.mario-item-button.is-selected:disabled {
+  border-color: #7c8965;
+  background: repeating-linear-gradient(-45deg, #e7eadb 0 5px, #dce1ca 5px 10px);
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
+}
+.mario-item-button:not(.is-selected):disabled { border-color: var(--disabled-border); background: var(--disabled-bg); color: var(--disabled-ink); box-shadow: none; }
 .mario-locked-details { padding: 4px 0; }
 .mario-locked-details summary { cursor: pointer; font-weight: 700; }
 .mario-roster { display: grid; gap: 8px; }
@@ -179,22 +209,23 @@ summary { border-radius: 4px; }
 .mario-placements { display: grid; gap: 8px; }
 .mario-placement-row { align-items: flex-start; flex-direction: column; }
 .mario-placement-buttons { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 5px; width: 100%; }
-.mario-place-button { min-height: 38px; margin: 0; padding: 6px 3px; border-color: #313d38; background: #33403b; color: #fff; }
-.mario-place-button:disabled { border-color: #c9c6bc; background: #e5e2d9; color: #686c68; }
+.mario-place-button { min-height: 44px; margin: 0; padding: 6px 3px; border-color: #313d38; background: #33403b; color: #fff; font-variant-numeric: tabular-nums; }
 .mario-place-button.is-selected { border-color: var(--primary-dark); background: var(--primary); color: #fff; box-shadow: 0 0 0 2px #a8caff; }
+.mario-place-button:disabled { border-color: var(--disabled-border); background: var(--disabled-bg); color: var(--disabled-ink); }
 .statistics-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
 .statistics-filters label { color: var(--muted); font-size: .9rem; }
 .statistics-filters select { margin-top: 4px; }
 .mario-win-chart { display: grid; gap: 8px; margin-bottom: 18px; }
 .mario-chart-row { display: grid; grid-template-columns: minmax(80px, 140px) 1fr; align-items: center; gap: 8px; }
 .mario-chart-bar { min-width: 4px; height: 18px; border-radius: 999px; background: var(--primary); }
-.category-input-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 6px; }
+.category-input-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: 8px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); }
 .list-item { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-strong); }
 .history-group-toggle { width: auto; }
+.history-group-toggle[aria-pressed="true"], .history-group-toggle[aria-pressed="true"]:hover { background: var(--family); color: var(--text); border-color: #657345; box-shadow: inset 0 -2px rgb(65 75 43 / 18%); }
 .history-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .history-controls > * { width: auto; margin-top: 0; }
-.history-import { display: flex; align-items: center; min-height: 44px; margin: 0; padding: 9px 12px; border: 1px solid #3b4b46; border-radius: 8px; background: var(--secondary); color: #fff; cursor: pointer; font-weight: 700; }
+.history-import { display: flex; align-items: center; min-height: 44px; margin: 0; padding: 9px 12px; border: 1px solid #7f897e; border-radius: 8px; cursor: pointer; font-weight: 700; }
 .history-game-group { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-strong); }
 .history-game-group summary { cursor: pointer; font-weight: 700; }
 .history-session-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -304,11 +335,17 @@ summary { border-radius: 4px; }
   .tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .statistics-global-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+  dk-home-lemur { --dk-lemur-size: 72px; --dk-lemur-offset: 10px; }
+  body:has(#view-new-session:not(.hidden) #session-panel:not(.hidden)) > dk-home-lemur { display: none; }
+}
 @media (max-width: 600px) {
   .app { padding-top: 18px; }
   .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .card { border-radius: 11px; }
   .game-grid, .mario-race-controls, .statistics-filters { grid-template-columns: 1fr; }
+  .mario-item-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mario-placement-buttons { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .statistics-global-filters, .statistics-custom-dates { grid-template-columns: 1fr; }
   .statistics-player-options { position: static; width: 100%; }
   .statistics-clear-filters { width: 100%; }

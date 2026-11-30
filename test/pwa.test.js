@@ -14,6 +14,10 @@ test('the PWA declares a manifest and versioned offline shell', async () => {
   assert.match(manifest, /icons\/icon\.svg/);
   assert.match(html, /manifest\.webmanifest/);
   assert.doesNotMatch(html, /family-marker|All projects/);
+  const lemurPath = './lemur/dk-home-lemur.js';
+  assert.ok(html.includes(`src="${lemurPath}"`));
+  assert.ok(worker.includes(`'${lemurPath}'`));
+  assert.ok((await readFile(new URL(`../web_app/${lemurPath}`, import.meta.url))).length > 0);
   assert.match(worker, /const APP_SHELL = \[\s*'\/'/);
   assert.match(worker, /CACHE_VERSION = 'scoresheets-shell-v\d+'/);
   assert.match(worker, /'\.\/src\/main\.js'/);

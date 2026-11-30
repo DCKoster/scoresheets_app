@@ -1,10 +1,11 @@
-const CACHE_VERSION = 'scoresheets-shell-v24';
+const CACHE_VERSION = 'scoresheets-shell-v26';
 
 const APP_SHELL = [
   '/',
   './styles.css',
   './manifest.webmanifest',
   './icons/icon.svg',
+  './lemur/dk-home-lemur.js',
   './src/main.js',
   './src/i18n.js',
   './src/data/games.js',
