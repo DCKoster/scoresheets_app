@@ -1,6 +1,39 @@
 import { createId } from '../state/repositories.js';
 import { validateGroupPlayers } from './group-players.js';
 
+const NEW_USER = ':new';
+const normalizeName = (name) => name.trim().normalize('NFC').toLowerCase();
+
+export function buildCopyPlayers(sessions, members) {
+  const membersByName = new Map();
+  const taken = new Set(members.map(({ username }) => username).filter(Boolean));
+  for (const member of members) {
+    const key = normalizeName(member.name);
+    const matches = membersByName.get(key) ?? [];
+    matches.push(member.id);
+    membersByName.set(key, matches);
+  }
+  const players = new Map();
+  for (const session of sessions) {
+    for (const { displayName } of session.participants) {
+      const key = normalizeName(displayName);
+      if (players.has(key)) continue;
+      const name = displayName.trim();
+      const matches = membersByName.get(key) ?? [];
+      const memberId = matches.length === 1 ? matches[0] : '';
+      const base = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'player';
+      let username = base;
+      if (!memberId) {
+        for (let suffix = 2; taken.has(username); suffix += 1) username = `${base}-${suffix}`;
+        taken.add(username);
+      }
+      players.set(key, { name, memberId, value: memberId, username, ambiguous: matches.length > 1 });
+    }
+  }
+  return players;
+}
+
 function element(tag, text) {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
@@ -13,14 +46,23 @@ function option(value, label) {
   return node;
 }
 
-export function openCopySession(session, destinations, { i18n, repository, viewHistory }) {
+function button(label, type = 'button', secondary = true) {
+  const node = element('button', label);
+  node.type = type;
+  if (secondary) node.className = 'secondary';
+  return node;
+}
+
+export function openCopySessions(sessions, destinations, { i18n, repository, viewHistory, canCreateUsers, batch = false }) {
   const { t, formatDateTime } = i18n;
+  const copyLabel = t(batch ? 'cloud.copySessions' : 'cloud.copySession');
+  const describe = (session) => `${session.gameNameAtPlay} · ${formatDateTime(session.createdAt)}`;
   const dialog = element('dialog');
   dialog.className = 'session-copy-dialog';
-  const title = element('h2', t('cloud.copySession'));
+  const title = element('h2', copyLabel);
   title.id = 'copy-session-title';
   dialog.setAttribute('aria-labelledby', title.id);
-  const summary = element('p', `${session.gameNameAtPlay} · ${formatDateTime(session.createdAt)}`);
+  const summary = element('p', batch ? t('cloud.copySelected', { count: sessions.length }) : describe(sessions[0]));
   const form = element('form');
   const targetLabel = element('label', t('cloud.copyDestination'));
   const target = element('select');
@@ -29,123 +71,291 @@ export function openCopySession(session, destinations, { i18n, repository, viewH
   targetLabel.append(target);
 
   const players = element('fieldset');
-  players.className = 'cloud-players';
-  players.append(element('legend', t('cloud.players')));
-  const selectors = session.participants.map(({ displayName }, index) => {
-    const label = element('label', displayName);
-    const select = element('select');
-    select.setAttribute('aria-label', t('cloud.copyPlayer', { name: displayName, number: index + 1 }));
-    label.append(select);
-    players.append(label);
-    return select;
-  });
-
+  players.className = 'cloud-players hidden';
+  const credentials = element('section');
+  credentials.className = 'copy-credentials hidden';
+  credentials.append(element('h3', t('cloud.copyNewAccounts')), element('p', t('cloud.shareCode')));
   const status = element('p');
   status.setAttribute('role', 'status');
-  const retry = element('button', t('cloud.retryRoster'));
-  retry.type = 'button';
-  retry.className = 'secondary hidden';
+  const errors = element('ul');
+  errors.className = 'copy-errors';
+  const retry = button(t('cloud.retryRoster'));
+  retry.classList.add('hidden');
   const actions = element('div');
   actions.className = 'button-row';
-  const save = element('button', t('cloud.copySession'));
-  save.type = 'submit';
-  const close = element('button', t('games.cancel'));
-  close.type = 'button';
-  close.className = 'secondary';
+  const save = button(copyLabel, 'submit', false);
+  const close = button(t('games.cancel'));
   close.addEventListener('click', () => dialog.close());
   actions.append(save, close);
-  form.append(targetLabel, players, retry, status, actions);
+  form.append(targetLabel, players, retry, status, errors, credentials, actions);
   dialog.append(title, summary, form);
 
   let current;
-  let saving = false;
+  let members = [];
+  let assignments = new Map();
   let ready = false;
+  let saving = false;
+  let started = false;
+  let finished = false;
+  const outcomes = new Map();
+  const pending = () => sessions.filter(({ id }) => !outcomes.has(id));
   const feedback = (key, parameters) => {
     status.textContent = key ? t(key === 'cloud.offline' ? 'cloud.copyOffline' : key, parameters) : '';
   };
-  const enablePlayers = () => {
+  function updateControls() {
+    target.disabled = started || saving;
+    close.disabled = saving;
     players.disabled = !ready || saving;
-    save.disabled = !ready || saving;
-  };
-  function setMembers(members, selections = []) {
-    selectors.forEach((select, index) => {
-      select.replaceChildren(option('', t('cloud.guest')), ...members.map(({ id, username, name }) =>
-        option(id, username ? `${name} (${username})` : name)));
-      if (members.some(({ id }) => id === selections[index])) select.value = selections[index];
+    save.disabled = !ready || saving || finished;
+    players.classList.toggle('hidden', !ready || finished);
+  }
+  function showResult(group) {
+    if (!batch) {
+      const key = { copied: 'cloud.copied', already: 'cloud.alreadyCopied', deleted: 'cloud.importDeleted' }[outcomes.get(sessions[0].id)];
+      feedback(key, { group: group.name });
+      return;
+    }
+    const counts = { copied: 0, already: 0, deleted: 0 };
+    for (const outcome of outcomes.values()) counts[outcome] += 1;
+    feedback(pending().length ? 'cloud.copyIncomplete' : 'cloud.copyComplete', {
+      ...counts, group: group.name, remaining: pending().length,
     });
   }
-  async function loadMembers({ keepLinks = false } = {}) {
-    const selections = keepLinks ? selectors.map(({ value }) => value) : [];
+  function finish(group) {
+    finished = true;
+    errors.replaceChildren();
+    showResult(group);
+    targetLabel.classList.add('hidden');
+    const history = button(t('cloud.openGroupHistory'), 'button', false);
+    history.addEventListener('click', () => {
+      dialog.close();
+      void viewHistory(group.id);
+    });
+    save.replaceWith(history);
+    close.textContent = t('cloud.close');
+    updateControls();
+    history.focus();
+  }
+
+  function renderPlayers() {
+    players.replaceChildren(element('legend', t('cloud.players')));
+    const bulkUpdates = [];
+    const bulk = element('div');
+    bulk.className = 'copy-bulk';
+    const guests = button(t('cloud.copyUnmatchedGuests'));
+    const accounts = button(t('cloud.copyUnmatchedAccounts'));
+    const bulkTargets = () => bulkUpdates.filter(({ player }) => !player.memberId && ['', NEW_USER].includes(player.value));
+    const applyBulk = (value) => {
+      for (const { update } of bulkTargets()) update(value);
+      bulkVisibility();
+    };
+    const bulkVisibility = () => { bulk.hidden = !bulkTargets().length; };
+    guests.addEventListener('click', () => applyBulk(''));
+    accounts.addEventListener('click', () => applyBulk(NEW_USER));
+    bulk.append(element('span', t('cloud.copyUnmatched')), guests, ...(canCreateUsers ? [accounts] : []));
+    if (batch) players.append(bulk);
+    for (const player of assignments.values()) {
+      const { name, ambiguous } = player;
+      const picker = element('div');
+      picker.className = 'copy-player';
+      const label = element('label', name);
+      const select = element('select');
+      select.setAttribute('aria-label', t('cloud.copyPlayer', { name }));
+      select.append(option('', t('cloud.guest')), ...members.map(({ id, username, name }) =>
+        option(id, username ? `${name} (${username})` : name)));
+      if (canCreateUsers) select.append(option(NEW_USER, t('cloud.copyCreateUser')));
+      label.append(select);
+      picker.append(label);
+      if (ambiguous) picker.append(element('small', t('cloud.copyAmbiguous')));
+      const usernameLabel = element('label', t('cloud.username'));
+      const username = element('input');
+      username.type = 'text';
+      username.required = true;
+      username.maxLength = 80;
+      username.pattern = '[A-Za-z0-9][A-Za-z0-9_.\\-]{0,79}';
+      username.autocapitalize = 'none';
+      username.spellcheck = false;
+      username.value = player.username;
+      username.setAttribute('aria-label', t('cloud.copyUsername', { name }));
+      username.addEventListener('input', () => { player.username = username.value; });
+      usernameLabel.append(username);
+      picker.append(usernameLabel);
+      const update = (value) => {
+        player.value = select.value = value;
+        usernameLabel.classList.toggle('hidden', value !== NEW_USER);
+        username.disabled = value !== NEW_USER;
+      };
+      select.addEventListener('change', () => {
+        update(select.value);
+        bulkVisibility();
+      });
+      update(player.value);
+      bulkUpdates.push({ player, update });
+      players.append(picker);
+    }
+    bulkVisibility();
+  }
+
+  function reviewPlayers(previous = new Map()) {
+    assignments = buildCopyPlayers(pending(), members);
+    for (const [key, player] of assignments) {
+      const before = previous.get(key);
+      if (!before) continue;
+      player.username = before.username;
+      if (!before.value || before.value === NEW_USER || members.some(({ id }) => id === before.value)) {
+        player.value = before.value;
+      }
+    }
+  }
+
+  async function loadReview({ keepLinks = false } = {}) {
+    const previous = keepLinks ? assignments : new Map();
     const destination = target.value ? repository(target.value) : null;
+    const group = destinations.find(({ id }) => id === target.value);
     current = destination;
+    if (!keepLinks) {
+      outcomes.clear();
+      errors.replaceChildren();
+    }
     ready = false;
-    enablePlayers();
+    updateControls();
     retry.classList.add('hidden');
-    setMembers([]);
     feedback(destination ? 'cloud.loadingRoster' : '');
     if (!destination) return;
+    const active = () => current === destination && dialog.open;
     try {
-      const { members } = await destination.request('data');
-      if (current !== destination || !dialog.open) return;
-      setMembers(members.filter(({ status }) => !status || status === 'active'), selections);
+      const { members: roster } = await destination.request('data');
+      if (!active()) return;
+      const existing = [];
+      const ids = pending().map(({ id }) => id);
+      for (let index = 0; index < ids.length; index += 100) {
+        const { matches } = await destination.request('import-status', { method: 'POST', body: { ids: ids.slice(index, index + 100) } });
+        if (!active()) return;
+        existing.push(...matches);
+      }
+      for (const { id, status } of existing) outcomes.set(id, status);
+      members = roster.filter(({ status }) => !status || status === 'active');
+      if (!pending().length) {
+        finish(group);
+        return;
+      }
+      reviewPlayers(previous);
+      renderPlayers();
       ready = true;
-      feedback('');
-      enablePlayers();
+      if (keepLinks) showResult(group);
+      else feedback(outcomes.size ? 'cloud.copyPreviouslyImported' : '', { count: outcomes.size });
+      updateControls();
     } catch (error) {
-      if (current !== destination || !dialog.open) return;
+      if (!active()) return;
       feedback(error.message);
       retry.classList.remove('hidden');
     }
   }
-  setMembers([]);
-  enablePlayers();
-  target.addEventListener('change', () => void loadMembers());
-  retry.addEventListener('click', () => void loadMembers());
+
+  function addCredential({ username, code }, name) {
+    const label = element('label', name);
+    const field = element('input');
+    field.type = 'text';
+    field.readOnly = true;
+    field.value = `${username} · ${code}`;
+    field.addEventListener('focus', () => field.select());
+    label.append(field);
+    credentials.append(label);
+    credentials.classList.remove('hidden');
+  }
+  function mapParticipants(session) {
+    return session.participants.map((player) => {
+      const key = normalizeName(player.displayName);
+      const value = assignments.get(key)?.value;
+      return { ...player, userId: value === NEW_USER ? `new:${key}` : value || null };
+    });
+  }
+
+  target.addEventListener('change', () => void loadReview());
+  retry.addEventListener('click', () => void loadReview({ keepLinks: started }));
   dialog.addEventListener('cancel', (event) => { if (saving) event.preventDefault(); });
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (!ready || saving) return;
+    if (!ready || saving || finished) return;
     const destination = current;
     const group = destinations.find(({ id }) => id === destination.groupId);
-    const validation = validateGroupPlayers(session.participants.map((player, index) => ({
-      ...player, userId: selectors[index].value || null,
-    })));
-    if (!validation.valid) return feedback(validation.error);
-    saving = target.disabled = close.disabled = true;
-    enablePlayers();
-    feedback('cloud.copying');
+    errors.replaceChildren();
+    const work = pending();
+    for (const session of work) {
+      const validation = validateGroupPlayers(mapParticipants(session));
+      if (!validation.valid) {
+        feedback('cloud.copyFailed', { session: describe(session), error: t(validation.error) });
+        return;
+      }
+    }
+    const newPlayers = [...assignments.values()].filter(({ value }) => value === NEW_USER);
+    const usernames = new Set();
+    for (const { name, username } of newPlayers) {
+      const key = username.toLowerCase();
+      if (usernames.has(key)) {
+        feedback('cloud.copyUserFailed', { name, error: t('cloud.usernameUnavailable') });
+        return;
+      }
+      usernames.add(key);
+    }
+    saving = started = true;
+    close.textContent = t('cloud.close');
+    updateControls();
     try {
-      const { alreadyPresent } = await destination.request('sync', { method: 'POST', body: {
-        type: 'import', operationId: createId('operation'), expectedRevision: 0,
-        match: { ...session, participants: validation.participants },
-      } });
-      feedback(alreadyPresent ? 'cloud.alreadyCopied' : 'cloud.copied', { group: group.name });
-      targetLabel.classList.add('hidden');
-      players.classList.add('hidden');
-      const history = element('button', t('cloud.openGroupHistory'));
-      history.type = 'button';
-      history.addEventListener('click', () => {
-        dialog.close();
-        void viewHistory(group.id);
-      });
-      save.replaceWith(history);
-      close.textContent = t('cloud.close');
-      history.focus();
-      ready = false;
-    } catch (error) {
-      if (error.message === 'cloud.participantOutsideGroup') {
-        await loadMembers({ keepLinks: true });
-        if (ready) feedback(error.message);
-      } else {
-        feedback(error.message);
+      for (const player of newPlayers) {
+        const { name, username } = player;
+        feedback('cloud.copyCreatingUser', { name });
+        try {
+          const created = await destination.request('members', { method: 'POST', body: { name, username, createOnly: true } });
+          player.value = player.memberId = created.userId;
+          members.push({ id: created.userId, name, username: created.username });
+          addCredential(created, name);
+        } catch (error) {
+          feedback('cloud.copyUserFailed', { name, error: t(error.message) });
+          return;
+        }
+      }
+
+      let staleRoster = false;
+      for (const session of work) {
+        feedback(batch ? 'cloud.copyProgress' : 'cloud.copying', { count: outcomes.size, total: sessions.length });
+        try {
+          const { alreadyPresent } = await destination.request('sync', { method: 'POST', body: {
+            type: 'import', operationId: createId('operation'), expectedRevision: 0,
+            match: { ...session, participants: validateGroupPlayers(mapParticipants(session)).participants },
+          } });
+          outcomes.set(session.id, alreadyPresent ? 'already' : 'copied');
+        } catch (error) {
+          if (error.message === 'cloud.importDeleted') {
+            outcomes.set(session.id, 'deleted');
+            continue;
+          }
+          const parameters = {
+            session: describe(session), error: t(error.message === 'cloud.offline' ? 'cloud.copyOffline' : error.message),
+          };
+          if (batch) errors.append(element('li', t('cloud.copyFailed', parameters)));
+          else feedback('cloud.copyFailed', parameters);
+          staleRoster ||= error.message === 'cloud.participantOutsideGroup';
+          if (error.status === 401 || error.status === 403 || error.message === 'cloud.offline') break;
+        }
+      }
+      if (!pending().length) finish(group);
+      else {
+        if (staleRoster) await loadReview({ keepLinks: true });
+        else {
+          reviewPlayers(assignments);
+          if (batch) showResult(group);
+        }
       }
     } finally {
-      saving = target.disabled = close.disabled = false;
-      enablePlayers();
+      if (ready && !finished) renderPlayers();
+      saving = false;
+      updateControls();
     }
   });
+  updateControls();
   document.body.append(dialog);
   dialog.showModal();
 }

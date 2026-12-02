@@ -208,6 +208,25 @@ function importedMatchResult(id, existing) {
   return json({ id, revision: existing.revision, deleted: false, alreadyPresent: true });
 }
 
+async function importedId(sourceId) {
+  string(sourceId, 512);
+  return `import-${await digest(sourceId)}`;
+}
+
+export async function importStatus(request, db, groupId) {
+  const { ids } = await readJson(request, 262144);
+  requireValue(Array.isArray(ids) && ids.length > 0 && ids.length <= 100);
+  const sources = [...new Set(ids)];
+  const imported = await Promise.all(sources.map(importedId));
+  const records = await rows(db, `SELECT id, deleted_at FROM game_sessions
+    WHERE group_id = ? AND id IN (SELECT value FROM json_each(?))`, groupId, JSON.stringify(imported));
+  const results = new Map(records.map(({ id, deleted_at }) => [id, deleted_at ? 'deleted' : 'already']));
+  return json({ matches: sources.flatMap((id, index) => {
+    const status = results.get(imported[index]);
+    return status ? [{ id, status }] : [];
+  }) });
+}
+
 function historicalGameStatements(db, groupId, match, gate, gateParams) {
   const { customId, definition, snapshot } = match;
   return [
@@ -228,8 +247,7 @@ export async function syncMatch(request, db, user, groupId) {
   const expected = revision(input.expectedRevision);
   const importing = input.type === 'import';
   requireValue(input.type === 'save' || (importing && expected === 0) || (input.type === 'delete' && expected > 0));
-  if (importing) string(input.match?.id, 512);
-  const id = importing ? `import-${await digest(input.match.id)}` : identifier(input.id);
+  const id = importing ? await importedId(input.match?.id) : identifier(input.id);
   requireValue(importing || expected > 0 || !/^import-[a-f0-9]{64}$/.test(id));
   const requestDigest = await digest(JSON.stringify(input));
   const receiptParams = [groupId, user.id, operationId];

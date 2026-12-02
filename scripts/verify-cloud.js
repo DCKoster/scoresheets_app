@@ -91,6 +91,16 @@ assert(aliceGroups.groups.some(({ id }) => id === groupA.id));
 assert(!aliceGroups.groups.some(({ id }) => id === groupB.id));
 await client('/api/groups', { method: 'POST', actor: alice, body: { name: 'Denied' }, status: 403 });
 await client(groupPath(groupA, 'members'), { method: 'POST', actor: alice, body: { username: 'denied' }, status: 403 });
+const createOnly = (group, username, actor, status) => client(groupPath(group, 'members'), {
+  method: 'POST', actor, body: { username, name: 'Imported player', createOnly: true }, status,
+});
+assert.equal((await createOnly(groupB, aliceUsername, owner, 409)).result.error, 'cloud.usernameUnavailable');
+assert.equal((await createOnly(groupA, `denied-${suffix}`, alice, 403)).result.error, 'cloud.ownerRequired');
+const importedUser = (await createOnly(groupB, `imported-${suffix}`, owner, 201)).result;
+assert.match(importedUser.code, /^[0-9a-f]{32}$/);
+assert.equal((await login(importedUser)).id, importedUser.userId);
+const { result: rosterB } = await client(groupPath(groupB, 'data'), { actor: owner });
+assert(!rosterB.members.some(({ id }) => id === alice.id), 'A taken username does not add an existing account to the group');
 await client(groupPath(groupA, 'games'), { method: 'POST', actor: alice, body: {}, status: 403 });
 await client(groupPath(groupB, 'matches'), { actor: alice, status: 403 });
 await client(groupPath(groupA, 'matches'), { status: 401 });
@@ -217,6 +227,13 @@ const { result: fromAnotherGroup } = await submit(groupB, bob, copy({
 assert.equal(fromAnotherGroup.id, copied.id);
 await submit(groupA, alice, { type: 'delete', id: copied.id, operationId: randomUUID(), expectedRevision: 2 });
 assert.equal((await submit(groupA, alice, copy(historical), 409)).result.error, 'cloud.importDeleted');
+const statusRequest = { method: 'POST', actor: alice, body: { ids: [historical.id, historicalRevision.id, randomUUID()] } };
+const { result: statuses } = await client(groupPath(groupA, 'import-status'), statusRequest);
+assert.deepEqual(statuses.matches, [
+  { id: historical.id, status: 'deleted' },
+  { id: historicalRevision.id, status: 'already' },
+]);
+await client(groupPath(groupB, 'import-status'), { ...statusRequest, status: 403 });
 const { result: winnerCopy } = await submit(groupA, alice, copy({
   ...historical, id: randomUUID(), gameId: 'dirty-pig', gameNameAtPlay: 'Dirty Pig',
   scoring: { engineId: 'winner-only', ranking: 'selected' }, entries: { winnerId: 'player' },
@@ -244,4 +261,4 @@ await writeFile(fixtureFile, JSON.stringify({
   identities: [ownerIdentity, newIdentity, bobIdentity], groupA, groupB, game, revised,
   accounts: { owner: { id: owner.id, cookie: owner.cookie }, alice: { id: renewed.id }, bob: { id: bob.id, cookie: bob.cookie } },
 }), { mode: 0o600 });
-console.log('Cloud API verified with two groups and three accounts.');
+console.log('Cloud API verified group permissions, accounts, sync, and copy status.');

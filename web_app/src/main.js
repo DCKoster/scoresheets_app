@@ -6,7 +6,7 @@ import { LocalGameRepository, LocalSessionRepository, createId, exportBackup, ex
 import { GroupGameRepository, GroupRepository, GroupSessionRepository } from './state/cloud.js';
 import { blankPlayer, playerPicker, validateGroupPlayers } from './ui/group-players.js';
 import { installGroups } from './ui/groups.js';
-import { openCopySession } from './ui/copy-session.js';
+import { openCopySessions } from './ui/copy-session.js';
 import { parseParticipants } from './utils/players.js';
 import { showView, wireTabNavigation } from './ui/navigation.js';
 import { renderHomeSummary } from './ui/home.js';
@@ -40,6 +40,7 @@ let newGroupPlayers = [];
 let editingGameRevision;
 let savingSession = false;
 const state = { activeSession: null, activeEditorState: { draft: {}, editingRoundId: null }, editingSessionId: null, games: [], sessions: [], historyGrouped: false, gameFilters: { query: '' }, draftScoreCategories: [], competitiveEntryMode: null };
+const copySelection = { active: false, ids: new Set() };
 const browserLanguages = navigator.languages?.length ? navigator.languages : [navigator.language];
 let i18n = createTranslator(resolveLocale(localStorage, browserLanguages));
 
@@ -125,7 +126,8 @@ function renderDynamic(renderEditor = false) {
     onExport: group.repository ? null : () => run(exportSessions),
     onExportSession: group.repository ? null : (sessionId) => run(() => exportSavedSession(sessionId)),
     onImport: group.repository ? null : (file) => run(() => importSessions(file)),
-    onCopy: !group.repository && group.account && group.groups.length ? copyLocalSession : null,
+    onCopy: !group.repository && group.account && group.groups.length ? copyLocalSessions : null,
+    copySelection,
   }, i18n, state.historyGrouped, (grouped) => {
     state.historyGrouped = grouped;
     renderDynamic();
@@ -243,10 +245,12 @@ function editSavedSession(session) {
   renderDynamic();
 }
 
-function copyLocalSession(session) {
+function copyLocalSessions(sessions, batch = false) {
   const accountId = group.account.id;
-  openCopySession(session, group.groups, {
+  openCopySessions(sessions, group.groups, {
     i18n,
+    batch,
+    canCreateUsers: group.account.role === 'owner',
     repository: (groupId) => new GroupRepository(accountId, groupId),
     viewHistory: (groupId) => run(async () => {
       if (group.account?.id !== accountId) throw new Error('cloud.signInRequired');

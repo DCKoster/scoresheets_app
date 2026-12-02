@@ -13,10 +13,24 @@ export function groupSessionsByGame(sessions) {
   return [...groups.values()];
 }
 
-function renderSession(session, currentNames, { onDelete, onEdit, onExportSession, onCopy }, i18n) {
+function renderSession(session, currentNames, { onDelete, onEdit, onExportSession, onCopy, selection }, i18n) {
   const item = node('div', '', 'list-item');
   const heading = node('div', '', 'history-session-heading');
-  heading.append(node('strong', currentNames.get(session.gameId) ?? session.gameNameAtPlay));
+  const game = currentNames.get(session.gameId) ?? session.gameNameAtPlay;
+  if (selection) {
+    const label = node('label', '', 'history-select-session');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = selection.checked;
+    checkbox.setAttribute('aria-label', i18n.t('cloud.selectSession', {
+      game, date: i18n.formatDateTime(session.createdAt),
+    }));
+    checkbox.addEventListener('change', () => selection.onChange(checkbox.checked));
+    label.append(checkbox, node('strong', game));
+    heading.append(label);
+  } else {
+    heading.append(node('strong', game));
+  }
   const edit = node('button', '✎', 'secondary history-edit');
   edit.type = 'button'; edit.setAttribute('aria-label', i18n.t('session.edit')); edit.title = i18n.t('session.edit');
   edit.addEventListener('click', () => onEdit(session));
@@ -66,7 +80,8 @@ function renderSession(session, currentNames, { onDelete, onEdit, onExportSessio
   return item;
 }
 
-export function renderSavedSessions(savedList, sessions, games, { onDelete, onEdit, onExport, onExportSession, onImport, onCopy, canEdit = () => true }, i18n, grouped = false, onGroupChange = () => {}) {
+export function renderSavedSessions(savedList, sessions, games, options, i18n, grouped = false, onGroupChange = () => {}) {
+  const { onDelete, onEdit, onExport, onExportSession, onImport, onCopy, copySelection, canEdit = () => true } = options;
   savedList.replaceChildren();
   const toggle = node('button', i18n.t('session.groupByGame'), 'secondary history-group-toggle');
   toggle.type = 'button'; toggle.setAttribute('aria-pressed', String(grouped));
@@ -79,10 +94,64 @@ export function renderSavedSessions(savedList, sessions, games, { onDelete, onEd
   const controls = node('div', '', 'history-controls'); controls.append(toggle); if (onExport) controls.append(exportButton); if (onImport) controls.append(importLabel); savedList.append(controls);
   if (!sessions.length) return savedList.append(node('p', i18n.t('session.noneSaved')));
 
+  const selecting = onCopy && copySelection?.active;
+  const checkboxes = [];
+  let updateSelection;
+  if (onCopy && copySelection) {
+    const ids = new Set(sessions.map(({ id }) => id));
+    for (const id of copySelection.ids) if (!ids.has(id)) copySelection.ids.delete(id);
+    const select = node('button', i18n.t(selecting ? 'games.cancel' : 'cloud.selectSessions'), 'secondary history-select');
+    select.type = 'button';
+    select.addEventListener('click', () => {
+      copySelection.active = !selecting;
+      if (selecting) copySelection.ids.clear();
+      renderSavedSessions(savedList, sessions, games, options, i18n, grouped, onGroupChange);
+      savedList.querySelector(selecting ? '.history-select' : '.history-select-all')?.focus();
+    });
+    controls.append(select);
+    if (selecting) {
+      const selectAll = node('button', '', 'secondary history-select-all');
+      selectAll.type = 'button';
+      const copy = node('button', i18n.t('cloud.copySessions'), 'history-copy-selected');
+      copy.type = 'button';
+      const count = node('span', '', 'history-selection-count');
+      count.setAttribute('role', 'status');
+      updateSelection = () => {
+        const selected = copySelection.ids.size;
+        count.textContent = i18n.t('cloud.copySelected', { count: selected });
+        copy.disabled = selected === 0;
+        selectAll.textContent = i18n.t(selected === sessions.length ? 'cloud.clearSelection' : 'cloud.selectAllSessions');
+        checkboxes.forEach(([id, input]) => { input.checked = copySelection.ids.has(id); });
+      };
+      selectAll.addEventListener('click', () => {
+        if (copySelection.ids.size === sessions.length) copySelection.ids.clear();
+        else ids.forEach((id) => copySelection.ids.add(id));
+        updateSelection();
+      });
+      copy.addEventListener('click', () => onCopy(sessions.filter(({ id }) => copySelection.ids.has(id)), true));
+      controls.append(selectAll, copy, count);
+      updateSelection();
+    }
+  }
+
   const currentNames = new Map(games.map((game) => [game.id, getGameName(game, i18n.locale)]));
-  const render = (session) => renderSession(session, currentNames, {
-    ...(canEdit(session) ? { onDelete, onEdit } : {}), onExportSession, onCopy,
-  }, i18n);
+  const render = (session) => {
+    const item = renderSession(session, currentNames, selecting ? {
+      selection: {
+        checked: copySelection.ids.has(session.id),
+        onChange: (checked) => {
+          if (checked) copySelection.ids.add(session.id);
+          else copySelection.ids.delete(session.id);
+          updateSelection();
+        },
+      },
+    } : {
+      ...(canEdit(session) ? { onDelete, onEdit } : {}), onExportSession,
+      onCopy: onCopy && (() => onCopy([session])),
+    }, i18n);
+    if (selecting) checkboxes.push([session.id, item.querySelector('input[type="checkbox"]')]);
+    return item;
+  };
   if (!grouped) {
     sessions.forEach((session) => savedList.append(render(session)));
     return;
@@ -90,6 +159,7 @@ export function renderSavedSessions(savedList, sessions, games, { onDelete, onEd
 
   groupSessionsByGame(sessions).forEach((group) => {
     const details = node('details', '', 'history-game-group');
+    details.open = Boolean(selecting);
     const gameName = currentNames.get(group.gameId) ?? group.gameNameAtPlay;
     details.append(node('summary', i18n.t('session.gameGroup', { game: gameName, count: group.sessions.length })));
     group.sessions.forEach((session) => details.append(render(session)));

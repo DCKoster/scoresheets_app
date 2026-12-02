@@ -10,8 +10,8 @@ const [url, fixtureFile, traceFile] = process.argv.slice(2);
 assert(url && fixtureFile, 'Usage: npm run verify:browser -- <origin> <fixture-file> [new-cpu-trace-file]');
 const origin = new URL(url).origin;
 const fixture = JSON.parse(await readFile(fixtureFile, 'utf8'));
-const { groupA, game, accounts, identities } = fixture;
-const [, alice, bob] = identities;
+const { groupA, groupB, game, accounts, identities } = fixture;
+const [owner, alice, bob] = identities;
 const groupPath = (resource) => `/api/groups/${groupA.id}/${resource}`;
 const profile = await mkdtemp(join(tmpdir(), 'scoresheets-browser-'));
 let context;
@@ -140,9 +140,10 @@ async function verifyCopy() {
     await card.getByRole('button', { name: 'Copy to group' }).click();
     const dialog = targetPage.getByRole('dialog', { name: 'Copy to group' });
     await dialog.getByLabel('Destination group').selectOption(groupA.id);
-    const daniel = dialog.getByRole('combobox', { name: 'Link player 1 (Daniël)' });
+    const daniel = dialog.getByRole('combobox', { name: 'Link player Daniël' });
     await daniel.locator(`option[value="${accounts.alice.id}"]`).waitFor({ state: 'attached' });
-    assert.equal(await daniel.inputValue(), '', 'Accounts start unlinked');
+    assert.equal(await daniel.inputValue(), '', 'A different name is not linked automatically');
+    assert.equal(await daniel.getByRole('option', { name: 'Create new user' }).count(), 0, 'Only the owner can create accounts');
     await daniel.selectOption(accounts.alice.id);
     return dialog;
   }
@@ -178,8 +179,109 @@ async function verifyCopy() {
   }
 }
 
+async function verifyBatchCopy() {
+  const browser = await chromium.launch();
+  try {
+    const ownerPage = await browser.newPage({ locale: 'en-GB', serviceWorkers: 'block' });
+    await ownerPage.goto(origin, { waitUntil: 'domcontentloaded' });
+    await signIn(owner, ownerPage);
+    await ownerPage.waitForFunction(() => Boolean(document.querySelector('#group-choice').value));
+    await ownerPage.locator('#group-choice').selectOption('');
+    await ownerPage.getByRole('button', { name: 'Session History' }).click();
+    const suffix = randomUUID().slice(0, 8);
+    const newName = `New player ${suffix}`;
+    const guest = `Batch guest ${suffix}`;
+    const singleName = `Single user ${suffix}`;
+    const sources = [newName, newName.toUpperCase(), singleName].map((name, index) => ({
+      schemaVersion: 3, id: randomUUID(), gameId: 'regenwormen', gameNameAtPlay: 'Pick-omino',
+      createdAt: `2022-01-0${index + 1}T12:00:00.000Z`, playMode: 'competitive', scoreCategories: [],
+      scoring: { engineId: 'final-total', ranking: 'highest' },
+      participants: [{ id: 'existing', displayName: 'Bob' }, { id: 'new', displayName: name }, { id: 'guest', displayName: guest }],
+      entries: { values: { existing: index + 4, new: 2, guest: 3 } },
+      totals: { existing: index + 4, new: 2, guest: 3 },
+    }));
+    await ownerPage.locator('#saved-list input[type=file]').setInputFiles({
+      name: 'batch-mock-backup.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ schemaVersion: 1, sessions: sources, customGames: [] })),
+    });
+    await ownerPage.getByRole('button', { name: 'Select sessions' }).click();
+    await ownerPage.getByRole('button', { name: 'Select all' }).click();
+    const singleCard = ownerPage.locator('.list-item').filter({ hasText: singleName });
+    await singleCard.getByRole('checkbox').uncheck();
+    assert.equal(await ownerPage.getByRole('checkbox', { checked: true }).count(), 2);
+    await ownerPage.getByRole('button', { name: 'Copy sessions' }).click();
+    const dialog = ownerPage.getByRole('dialog', { name: 'Copy sessions' });
+    await dialog.getByLabel('Destination group').selectOption(groupB.id);
+    const bobPicker = dialog.getByRole('combobox', { name: 'Link player Bob' });
+    await bobPicker.waitFor();
+    assert.equal(await bobPicker.inputValue(), accounts.bob.id, 'Exact display name is auto-linked');
+    const newPicker = dialog.getByRole('combobox', { name: new RegExp(`Link player ${newName}`, 'i') });
+    assert.equal(await newPicker.count(), 1, 'A name shared across sessions is reviewed once');
+    const guestPicker = dialog.getByRole('combobox', { name: `Link player ${guest}` });
+    await dialog.getByRole('button', { name: 'Create accounts for all' }).click();
+    assert.equal(await guestPicker.getByRole('option', { name: 'Create new user', selected: true }).count(), 1);
+    await dialog.getByRole('button', { name: 'Keep all as guests' }).click();
+    assert.equal(await newPicker.inputValue(), '');
+    await dialog.getByRole('button', { name: 'Create accounts for all' }).click();
+    await guestPicker.selectOption({ label: 'Guest' });
+    const username = `batch-user-${suffix}`;
+    await dialog.getByRole('textbox', { name: new RegExp(`Username for ${newName}`, 'i') }).fill(username);
+    const route = `**/api/groups/${groupB.id}/sync`;
+    let interruption = true;
+    await ownerPage.route(route, async (intercept) => {
+      if (interruption && intercept.request().postDataJSON().match.id === sources[0].id) {
+        interruption = false;
+        await intercept.fulfill({ status: 500, json: { error: 'cloud.serverError' } });
+      } else await intercept.continue();
+    });
+    await dialog.getByRole('button', { name: 'Copy sessions' }).click();
+    await dialog.getByRole('status').getByText(/Still to copy 1/).waitFor();
+    const login = dialog.getByRole('textbox', { name: new RegExp(`^${newName}$`, 'i') });
+    assert.match(await login.inputValue(), new RegExp(`^${username} · [0-9a-f]{32}$`));
+    await dialog.getByRole('button', { name: 'Copy sessions' }).click();
+    await dialog.getByRole('status').getByText(/Copied 2, already there 0/).waitFor();
+
+    const groupURL = (path) => `/api/groups/${groupB.id}/${path}`;
+    const { members } = await request(groupURL('data'), accounts.owner);
+    const created = members.filter((member) => member.username === username);
+    assert.equal(created.length, 1, 'Retry does not create another account');
+    assert(!members.some(({ name }) => name === guest || name === singleName));
+    const { sessions } = await request(groupURL('matches'), accounts.owner);
+    const copies = sessions.filter(({ participants }) => participants.some(({ displayName }) => displayName === guest));
+    assert.equal(copies.length, 2, 'Only the checked sessions were copied');
+    for (const [index, original] of sources.slice(0, 2).entries()) {
+      const copy = copies.find(({ createdAt }) => createdAt === original.createdAt);
+      assert.deepEqual(copy?.totals, original.totals);
+      assert.equal(copy.participants[0].userId, accounts.bob.id);
+      assert.equal(copy.participants[1].userId, created[0].id);
+      assert.equal(copy.participants[1].displayName, sources[index].participants[1].displayName);
+      assert.equal(copy.participants[2].userId, null);
+    }
+
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await ownerPage.getByRole('button', { name: 'Copy sessions' }).click();
+    await dialog.getByLabel('Destination group').selectOption(groupB.id);
+    await dialog.getByRole('status').getByText(/Copied 0, already there 2/).waitFor();
+    assert.equal(await dialog.getByRole('combobox', { name: /^Link player/ }).count(), 0);
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await ownerPage.getByRole('button', { name: 'Cancel', exact: true }).filter({ visible: true }).click();
+    await singleCard.getByRole('button', { name: 'Copy to group' }).click();
+    const single = ownerPage.getByRole('dialog', { name: 'Copy to group' });
+    await single.getByLabel('Destination group').selectOption(groupB.id);
+    await single.getByRole('combobox', { name: `Link player ${singleName}` }).selectOption({ label: 'Create new user' });
+    await single.getByRole('button', { name: 'Copy to group' }).click();
+    await single.getByRole('button', { name: 'Open group history' }).waitFor();
+    assert.match(await single.getByRole('textbox', { name: singleName, exact: true }).inputValue(), / · [0-9a-f]{32}$/);
+    const stored = await ownerPage.evaluate(() => JSON.parse(localStorage.getItem('scoresheets-web-sessions-v2')));
+    assert.deepEqual(sources.map(({ id }) => stored.find((session) => session.id === id)), sources);
+  } finally {
+    await browser.close();
+  }
+}
+
 try {
   await request(groupPath('members'), accounts.owner, { method: 'POST', body: { username: alice.username } });
+  await verifyBatchCopy();
   await open();
   await signIn(alice);
   await verifyCopy();
@@ -311,7 +413,7 @@ try {
   await page.getByRole('button', { name: 'Session History' }).click();
   await status(guest);
   assert.equal(await page.locator('#group-pending').isVisible(), false);
-  console.log('Browser verified copying and deduplication across profiles, restart, pending sync, template changes, conflicts, expiry, removal, and sign-out isolation.');
+  console.log('Browser verified batch and single copying, account creation, retry, deduplication, and offline group sync.');
 } finally {
   if (context) await context.close();
   if (traceFile) await writeFile(traceFile, JSON.stringify(samples), { mode: 0o600, flag: 'wx' });

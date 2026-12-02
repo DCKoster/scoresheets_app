@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'scoresheets-shell-v26';
+const CACHE_VERSION = 'scoresheets-shell-v27';
 
 const APP_SHELL = [
   '/',

@@ -41,6 +41,8 @@ export async function addMember(request, db, user, groupId) {
   const body = await readJson(request, 4096);
   const username = accountUsername(body.username);
   const name = typeof body.name === 'string' && body.name.trim() ? string(body.name) : null;
+  const createOnly = body.createOnly === true;
+  requireValue(!createOnly || name, 'cloud.displayNameRequired');
   const email = contactEmail(body.email);
   const timestamp = now();
   const id = crypto.randomUUID();
@@ -53,11 +55,12 @@ export async function addMember(request, db, user, groupId) {
       SELECT ?, ?, ?, ?, ?, ?, ?, 'active', ? WHERE ? IS NOT NULL ON CONFLICT(username) DO NOTHING`,
     id, id, email, username, name, timestamp, timestamp, fingerprint, name),
     bind(db, `INSERT INTO group_members (group_id, user_id, joined_at)
-      SELECT ?, id, ? FROM users WHERE username = ? AND status != 'disabled'
+      SELECT ?, id, ? FROM users WHERE username = ? AND status != 'disabled' AND (? IS NULL OR id = ?)
       ON CONFLICT(group_id, user_id) DO UPDATE SET removed_at = NULL, joined_at = excluded.joined_at
-      WHERE group_members.removed_at IS NOT NULL`, groupId, timestamp, username),
+      WHERE group_members.removed_at IS NOT NULL`, groupId, timestamp, username, createOnly ? id : null, id),
     bind(db, 'SELECT id, status FROM users WHERE username = ?', username),
   ]);
+  requireValue(!createOnly || created.meta.changes, 'cloud.usernameUnavailable', 409);
   const account = lookup.results[0];
   requireValue(account, 'cloud.displayNameRequired');
   requireValue(account.status !== 'disabled', 'cloud.accountDisabled', 409);
