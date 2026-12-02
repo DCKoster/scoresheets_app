@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCopyPlayers } from '../web_app/src/ui/copy-session.js';
+import { SHARED_SEAT } from '../web_app/src/utils/seats.js';
 
 const session = (...names) => ({ participants: names.map((displayName) => ({ displayName })) });
 
@@ -14,11 +15,25 @@ test('batch review combines repeated names and only preselects a unique display 
     { id: 'three', name: 'SAM', username: 'sam-3' },
   ]);
   assert.equal(players.size, 4);
-  assert.equal(players.get('daniël').value, 'one');
-  assert.equal(players.get('sam').value, '');
-  assert.equal(players.get('sam').ambiguous, true);
-  assert.equal(players.get('new guest').value, '');
-  assert.equal(players.get('different name').value, '', 'A matching username is not a matching display name');
+  assert.equal(players.get('name:daniël').value, 'one');
+  assert.equal(players.get('name:sam').value, '');
+  assert.equal(players.get('name:sam').ambiguous, true);
+  assert.equal(players.get('name:new guest').value, '');
+  assert.equal(players.get('name:different name').value, '', 'A matching username is not a matching display name');
+});
+
+test('slash names suggest one shared seat only when both people are unambiguous', () => {
+  const players = buildCopyPlayers([session('Daniël/Carlos', 'Sam / Carlos', 'Carlos / Missing', 'Carlos/Carlos')], [
+    { id: 'one', name: 'Daniël' },
+    { id: 'two', name: 'Carlos' },
+    { id: 'three', name: 'Sam' },
+    { id: 'four', name: 'Sam' },
+  ]);
+  const choices = [...players.values()];
+  assert.equal(choices[0].value, SHARED_SEAT);
+  assert.deepEqual(choices[0].pair.map(({ userId }) => userId), ['one', 'two']);
+  assert.deepEqual(choices.slice(1).map(({ looksShared, value }) => [looksShared, value]), [[true, ''], [true, ''], [true, '']]);
+  assert.equal(choices[1].pair[0], null);
 });
 
 test('suggested usernames are distinct even when several imported names produce the same handle', () => {

@@ -1,8 +1,10 @@
 import { createId } from '../state/repositories.js';
-import { validateGroupPlayers } from './group-players.js';
+import { groupPlayerKey, SHARED_SEAT } from '../utils/seats.js';
+import { sharedSeatPicker, validateGroupPlayers } from './group-players.js';
 
 const NEW_USER = ':new';
 const normalizeName = (name) => name.trim().normalize('NFC').toLowerCase();
+const sourcePlayerKey = (seat) => seat.sharedSeat ? groupPlayerKey(seat) : `name:${normalizeName(seat.displayName)}`;
 
 export function buildCopyPlayers(sessions, members) {
   const membersByName = new Map();
@@ -10,25 +12,38 @@ export function buildCopyPlayers(sessions, members) {
   for (const member of members) {
     const key = normalizeName(member.name);
     const matches = membersByName.get(key) ?? [];
-    matches.push(member.id);
+    matches.push(member);
     membersByName.set(key, matches);
   }
   const players = new Map();
   for (const session of sessions) {
-    for (const { displayName } of session.participants) {
-      const key = normalizeName(displayName);
+    for (const seat of session.participants) {
+      const { displayName, sharedSeat } = seat;
+      const key = sourcePlayerKey(seat);
       if (players.has(key)) continue;
       const name = displayName.trim();
-      const matches = membersByName.get(key) ?? [];
-      const memberId = matches.length === 1 ? matches[0] : '';
+      const matches = membersByName.get(normalizeName(name)) ?? [];
+      const memberId = !sharedSeat && matches.length === 1 ? matches[0].id : '';
+      const names = sharedSeat?.map((member) => member.displayName) ?? name.split('/').map((part) => part.trim());
+      const looksShared = names.length === 2 && names.every(Boolean);
+      const pair = looksShared ? names.map((part, index) => {
+        const byId = sharedSeat && members.find(({ id }) => id === sharedSeat[index].userId);
+        const matches = membersByName.get(normalizeName(part));
+        const member = byId || (matches?.length === 1 ? matches[0] : null);
+        return member ? { userId: member.id, displayName: member.name } : null;
+      }) : [];
+      const matchedPair = pair.length === 2 && pair.every(Boolean) && pair[0].userId !== pair[1].userId;
       const base = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
         .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'player';
       let username = base;
-      if (!memberId) {
+      if (!memberId && !looksShared) {
         for (let suffix = 2; taken.has(username); suffix += 1) username = `${base}-${suffix}`;
         taken.add(username);
       }
-      players.set(key, { name, memberId, value: memberId, username, ambiguous: matches.length > 1 });
+      players.set(key, {
+        name, memberId, value: matchedPair ? SHARED_SEAT : memberId, username, ambiguous: matches.length > 1,
+        looksShared, pair,
+      });
     }
   }
   return players;
@@ -144,7 +159,8 @@ export function openCopySessions(sessions, destinations, { i18n, repository, vie
     bulk.className = 'copy-bulk';
     const guests = button(t('cloud.copyUnmatchedGuests'));
     const accounts = button(t('cloud.copyUnmatchedAccounts'));
-    const bulkTargets = () => bulkUpdates.filter(({ player }) => !player.memberId && ['', NEW_USER].includes(player.value));
+    const bulkTargets = () => bulkUpdates.filter(({ player }) => !player.memberId && !player.looksShared
+      && ['', NEW_USER].includes(player.value));
     const applyBulk = (value) => {
       for (const { update } of bulkTargets()) update(value);
       bulkVisibility();
@@ -155,18 +171,20 @@ export function openCopySessions(sessions, destinations, { i18n, repository, vie
     bulk.append(element('span', t('cloud.copyUnmatched')), guests, ...(canCreateUsers ? [accounts] : []));
     if (batch) players.append(bulk);
     for (const player of assignments.values()) {
-      const { name, ambiguous } = player;
+      const { name, ambiguous, looksShared } = player;
       const picker = element('div');
       picker.className = 'copy-player';
       const label = element('label', name);
       const select = element('select');
       select.setAttribute('aria-label', t('cloud.copyPlayer', { name }));
-      select.append(option('', t('cloud.guest')), ...members.map(({ id, username, name }) =>
+      select.append(option('', t('cloud.guest')), option(SHARED_SEAT, t('cloud.sharedSeat')), ...members.map(({ id, username, name }) =>
         option(id, username ? `${name} (${username})` : name)));
-      if (canCreateUsers) select.append(option(NEW_USER, t('cloud.copyCreateUser')));
+      if (canCreateUsers && !looksShared) select.append(option(NEW_USER, t('cloud.copyCreateUser')));
       label.append(select);
       picker.append(label);
       if (ambiguous) picker.append(element('small', t('cloud.copyAmbiguous')));
+      if (looksShared) picker.append(element('small', t('cloud.copySharedHint')));
+      let pairPicker;
       const usernameLabel = element('label', t('cloud.username'));
       const username = element('input');
       username.type = 'text';
@@ -182,6 +200,11 @@ export function openCopySessions(sessions, destinations, { i18n, repository, vie
       picker.append(usernameLabel);
       const update = (value) => {
         player.value = select.value = value;
+        if (value === SHARED_SEAT && !pairPicker) {
+          pairPicker = sharedSeatPicker(members, player.pair, name, (pair) => { player.pair = pair; }, i18n);
+          picker.insertBefore(pairPicker, usernameLabel);
+        }
+        if (pairPicker) pairPicker.hidden = value !== SHARED_SEAT;
         usernameLabel.classList.toggle('hidden', value !== NEW_USER);
         username.disabled = value !== NEW_USER;
       };
@@ -202,7 +225,10 @@ export function openCopySessions(sessions, destinations, { i18n, repository, vie
       const before = previous.get(key);
       if (!before) continue;
       player.username = before.username;
-      if (!before.value || before.value === NEW_USER || members.some(({ id }) => id === before.value)) {
+      if (before.value === SHARED_SEAT) {
+        player.value = SHARED_SEAT;
+        player.pair = before.pair.map((member) => members.some(({ id }) => id === member?.userId) ? member : null);
+      } else if (!before.value || (before.value === NEW_USER && !player.looksShared) || members.some(({ id }) => id === before.value)) {
         player.value = before.value;
       }
     }
@@ -264,9 +290,11 @@ export function openCopySessions(sessions, destinations, { i18n, repository, vie
     credentials.classList.remove('hidden');
   }
   function mapParticipants(session) {
-    return session.participants.map((player) => {
-      const key = normalizeName(player.displayName);
-      const value = assignments.get(key)?.value;
+    return session.participants.map((seat) => {
+      const key = sourcePlayerKey(seat);
+      const { sharedSeat: _sharedSeat, ...player } = seat;
+      const { value, pair } = assignments.get(key);
+      if (value === SHARED_SEAT) return { ...player, userId: null, sharedSeat: pair };
       return { ...player, userId: value === NEW_USER ? `new:${key}` : value || null };
     });
   }

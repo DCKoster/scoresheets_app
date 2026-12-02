@@ -1,5 +1,6 @@
 import { BUILTIN_GAMES, getAllGameNames, getGameName } from '../data/games.js';
 import { getScoringEngine } from '../scoring/engines.js';
+import { seatIdentityError } from '../utils/seats.js';
 
 export const CUSTOM_GAMES_KEY = 'scoresheets-web-games-v2';
 export const SESSIONS_KEY = 'scoresheets-web-sessions-v2';
@@ -75,7 +76,7 @@ function validParticipants(participants) {
   const ids = participants.map((participant) => participant?.id);
   const names = participants.map((participant) => String(participant?.displayName ?? '').trim());
   return ids.every((id) => typeof id === 'string' && id) && names.every(Boolean)
-    && new Set(ids).size === ids.length && new Set(names.map(normalizedName)).size === names.length;
+    && new Set(ids).size === ids.length && !seatIdentityError(participants);
 }
 
 function validateBackupSession(session) {

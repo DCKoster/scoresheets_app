@@ -274,6 +274,54 @@ async function verifyBatchCopy() {
     assert.match(await single.getByRole('textbox', { name: singleName, exact: true }).inputValue(), / · [0-9a-f]{32}$/);
     const stored = await ownerPage.evaluate(() => JSON.parse(localStorage.getItem('scoresheets-web-sessions-v2')));
     assert.deepEqual(sources.map(({ id }) => stored.find((session) => session.id === id)), sources);
+
+    await single.getByRole('button', { name: 'Close', exact: true }).click();
+    const ownerName = members.find(({ id }) => id === accounts.owner.id).name;
+    const legacyLabel = `Bob/${ownerName}`;
+    const legacyOpponent = `Legacy seat opponent ${suffix}`;
+    const legacy = {
+      ...sources[0], id: randomUUID(), createdAt: '2022-01-04T12:00:00.000Z',
+      participants: [{ id: 'pair', displayName: legacyLabel }, { id: 'other', displayName: legacyOpponent }],
+      entries: { values: { pair: 42, other: 12 } }, totals: { pair: 42, other: 12 },
+    };
+    await ownerPage.locator('#saved-list input[type=file]').setInputFiles({
+      name: 'shared-mock-backup.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ schemaVersion: 1, sessions: [legacy], customGames: [] })),
+    });
+    const legacyCard = ownerPage.locator('#saved-list .list-item').filter({ hasText: legacyOpponent });
+    await legacyCard.getByRole('button', { name: 'Copy to group' }).click();
+    await single.getByLabel('Destination group').selectOption(groupB.id);
+    const pair = single.getByRole('combobox', { name: `Link player ${legacyLabel}`, exact: true });
+    await pair.waitFor();
+    assert.equal(await pair.getByRole('option', { name: 'Shared seat', selected: true }).count(), 1);
+    assert.equal(await pair.getByRole('option', { name: 'Create new user' }).count(), 0);
+    assert.equal(await single.getByLabel(`${legacyLabel} — Shared member 1`).inputValue(), accounts.bob.id);
+    assert.equal(await single.getByLabel(`${legacyLabel} — Shared member 2`).inputValue(), accounts.owner.id);
+    await single.getByRole('button', { name: 'Copy to group' }).click();
+    await single.getByRole('button', { name: 'Open group history' }).click();
+    await legacyCard.getByText(`Shared seat: Bob + ${ownerName}`, { exact: true }).waitFor();
+    await legacyCard.getByText(`${legacyLabel}: 42`, { exact: false }).waitFor();
+
+    await ownerPage.getByRole('button', { name: 'New Session' }).click();
+    await ownerPage.locator('#game').selectOption('regenwormen');
+    await ownerPage.getByRole('combobox', { name: 'Player 1', exact: true }).selectOption({ label: 'Shared seat' });
+    await ownerPage.getByLabel('Player 1 — Shared member 1').selectOption(accounts.owner.id);
+    await ownerPage.getByLabel('Player 1 — Shared member 2').selectOption(accounts.bob.id);
+    const newOpponent = `Shared seat opponent ${suffix}`;
+    await ownerPage.getByLabel('Guest name').fill(newOpponent);
+    await ownerPage.getByRole('button', { name: 'Start session' }).click();
+    const scores = ownerPage.locator('#entry-panel input[type=number]');
+    assert.equal(await scores.count(), 2, 'The pair occupies one scored position');
+    await scores.nth(0).fill('16');
+    await scores.nth(1).fill('12');
+    await ownerPage.getByRole('button', { name: 'Save session' }).click();
+    const pairedCard = ownerPage.locator('#saved-list .list-item').filter({ hasText: newOpponent });
+    await pairedCard.getByText(`Shared seat: ${ownerName} + Bob`, { exact: true }).waitFor();
+    await pairedCard.getByRole('button', { name: 'Edit session' }).click();
+    assert.equal(await ownerPage.locator('#group-edit-players').getByLabel('Player 1 — Shared member 1').inputValue(), accounts.owner.id);
+    await scores.nth(0).fill('17');
+    await ownerPage.getByRole('button', { name: 'Save changes' }).click();
+    await pairedCard.getByText(`${ownerName} / Bob: 17`, { exact: false }).waitFor();
   } finally {
     await browser.close();
   }
@@ -413,7 +461,7 @@ try {
   await page.getByRole('button', { name: 'Session History' }).click();
   await status(guest);
   assert.equal(await page.locator('#group-pending').isVisible(), false);
-  console.log('Browser verified batch and single copying, account creation, retry, deduplication, and offline group sync.');
+  console.log('Browser verified shared-seat import, creation and editing, batch copying, deduplication, and offline group sync.');
 } finally {
   if (context) await context.close();
   if (traceFile) await writeFile(traceFile, JSON.stringify(samples), { mode: 0o600, flag: 'wx' });

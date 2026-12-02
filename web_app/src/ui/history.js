@@ -61,6 +61,11 @@ function renderSession(session, currentNames, { onDelete, onEdit, onExportSessio
     const scores = rankTotals(session.totals, session.scoring.ranking).map(([id, score]) => `${names.get(id) ?? i18n.t('common.unknown')}: ${score}`).join(' | ');
     item.append(node('p', scores));
   }
+  for (const { sharedSeat } of session.participants) {
+    if (sharedSeat) item.append(node('small', i18n.t('cloud.sharedSeatSummary', {
+      names: sharedSeat.map(({ displayName }) => displayName).join(' + '),
+    }), 'history-shared-seat'));
+  }
   if (session.scoring.engineId === 'round-sum') {
     const details = node('details', ''); details.append(node('summary', i18n.t('session.roundDetails')));
     session.entries.rounds.forEach((round, index) => {

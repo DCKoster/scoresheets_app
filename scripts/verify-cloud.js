@@ -241,6 +241,31 @@ const { result: winnerCopy } = await submit(groupA, alice, copy({
 const { result: legacyHistory } = await client(groupPath(groupA, 'matches'), { actor: owner });
 assert.deepEqual(legacyHistory.sessions.find(({ id }) => id === winnerCopy.id).entries, { winnerIds: ['player'] });
 
+const sharedSeat = [
+  { userId: bob.id, displayName: 'Bob' },
+  { userId: importedUser.userId, displayName: 'Imported player' },
+];
+const paired = {
+  ...matchFor('regenwormen', null, null), gameNameAtPlay: 'Pick-omino', scoring: template.scoring,
+  participants: [{ id: 'guest', displayName: 'Guest' }, { id: 'player', displayName: 'Bob/Imported player', sharedSeat }],
+};
+const withPair = (pair) => ({ ...paired, participants: [paired.participants[0], { ...paired.participants[1], sharedSeat: pair }] });
+assert.equal((await submit(groupB, bob, save(withPair([sharedSeat[0], sharedSeat[0]])), 400)).result.error, 'errors.sharedSeatMembers');
+assert.equal((await submit(groupB, bob, save({
+  ...paired, participants: [{ ...paired.participants[0], userId: bob.id }, paired.participants[1]],
+}), 400)).result.error, 'errors.playerMultipleSeats');
+await submit(groupB, bob, save(withPair([sharedSeat[0], { userId: alice.id, displayName: 'Alice' }])), 422);
+await submit(groupB, bob, copy(withPair([sharedSeat[0], { userId: alice.id, displayName: 'Alice' }])), 422);
+await submit(groupB, bob, save(paired));
+const { result: pairedCopy } = await submit(groupB, bob, copy({ ...paired, createdAt: '2021-06-05T12:00:00.000Z' }));
+await client(groupPath(groupB, `members/${importedUser.userId}`), { method: 'DELETE', actor: owner });
+await submit(groupB, bob, save(withPair([...sharedSeat].reverse()), 1));
+const { result: sharedHistory } = await client(groupPath(groupB, 'matches'), { actor: bob });
+const byId = new Map(sharedHistory.sessions.map((session) => [session.id, session]));
+assert.deepEqual(byId.get(paired.id).participants[1].sharedSeat, [...sharedSeat].reverse());
+assert.deepEqual(byId.get(pairedCopy.id).participants[1], { ...paired.participants[1], userId: null });
+assert.deepEqual(byId.get(pairedCopy.id).totals, { guest: 3, player: 7 });
+
 const { result: replacement } = await client(groupPath(groupA, `codes/${alice.id}`), { actor: owner, method: 'POST' });
 const newIdentity = { ...aliceIdentity, code: replacement.code };
 assert.notEqual(newIdentity.code, aliceIdentity.code);
@@ -261,4 +286,4 @@ await writeFile(fixtureFile, JSON.stringify({
   identities: [ownerIdentity, newIdentity, bobIdentity], groupA, groupB, game, revised,
   accounts: { owner: { id: owner.id, cookie: owner.cookie }, alice: { id: renewed.id }, bob: { id: bob.id, cookie: bob.cookie } },
 }), { mode: 0o600 });
-console.log('Cloud API verified group permissions, accounts, sync, and copy status.');
+console.log('Cloud API verified group permissions, accounts, shared seats, sync, and copy status.');

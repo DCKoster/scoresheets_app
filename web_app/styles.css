@@ -244,6 +244,11 @@ summary { border-radius: 4px; }
 .copy-bulk span { flex-basis: 100%; font-weight: 700; }
 .copy-bulk button { width: auto; margin: 0; }
 .copy-player + .copy-player { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.shared-seat-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .45rem; }
+.shared-seat-picker[hidden] { display: none; }
+.shared-seat-picker label { min-width: 0; margin: 0; font-size: .9rem; }
+.shared-seat-picker select { margin-top: 3px; }
+.history-shared-seat { display: block; color: var(--muted); }
 .copy-credentials { padding: .75rem; margin-block: .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card-alt); }
 .copy-credentials h3 { margin: 0; }
 .round-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
@@ -403,3 +408,5 @@ summary { border-radius: 4px; }
 .cloud-players { margin-block: .75rem; }
 .cloud-player-row { display: flex; align-items: center; gap: .4rem; margin-bottom: .35rem; }
 .cloud-player-row input, .cloud-player-row select { flex: 1; min-width: 0; }
+.cloud-player-row:has(.shared-seat-picker) { align-items: start; flex-wrap: wrap; padding-bottom: .35rem; }
+.cloud-player-row .shared-seat-picker { flex: 2 1 17rem; min-width: 0; }

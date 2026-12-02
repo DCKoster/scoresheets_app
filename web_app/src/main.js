@@ -74,7 +74,7 @@ function isMarioKart(game) { return game?.scoring?.engineId === 'mario-kart-8'; 
 function historicalMarioKartPlayers() {
   return [...new Set(state.sessions
     .filter((session) => session.scoring?.engineId === 'mario-kart-8')
-    .flatMap((session) => (session.participants ?? []).map((participant) => participant.displayName)))];
+    .flatMap((session) => (session.participants ?? []).filter((seat) => !seat.sharedSeat).map((seat) => seat.displayName)))];
 }
 
 function updateTargetRacesVisibility() {
@@ -102,9 +102,10 @@ function renderGroupPlayers() {
 
 function renderDynamic(renderEditor = false) {
   populateGameSelect();
-  const playerNames = [...new Set(state.sessions.flatMap((session) => (session.participants ?? []).map((participant) => participant.displayName)))].sort((a, b) => a.localeCompare(b));
+  const playerNames = [...new Set(state.sessions.flatMap((session) => (session.participants ?? [])
+    .filter((seat) => !seat.sharedSeat).map((seat) => seat.displayName)))].sort((a, b) => a.localeCompare(b));
   const guestNames = group.repository ? [...new Set(state.sessions.flatMap((session) => session.participants ?? [])
-    .filter((part) => !part.userId).map((part) => part.displayName))].sort((a, b) => a.localeCompare(b)) : [];
+    .filter((seat) => !seat.userId && !seat.sharedSeat).map((seat) => seat.displayName))].sort((a, b) => a.localeCompare(b)) : [];
   byId('group-guest-suggestions').replaceChildren(...guestNames.map((name) => {
     const option = document.createElement('option');
     option.value = name;

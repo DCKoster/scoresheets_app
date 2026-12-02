@@ -35,6 +35,26 @@ test('group statistics count linked accounts across name changes and keep guests
   ]);
 });
 
+test('pair results count as one seat and do not enter either member’s solo stats', () => {
+  const pair = [{ userId: 'daniel', displayName: 'Daniël' }, { userId: 'carlos', displayName: 'Carlos' }];
+  const first = session('one', 'highest', { 'Daniël/Carlos': 10, Maya: 5 });
+  const second = session('two', 'highest', { 'Carlos/Daniël': 6, Maya: 8 });
+  first.participants[0].sharedSeat = pair;
+  second.participants[0].sharedSeat = [...pair].reverse();
+  const solo = session('solo', 'highest', { Daniël: 3, Maya: 6 });
+  solo.participants[0].userId = 'daniel';
+  const { players } = calculateStatistics([first, second, solo]);
+  const byKey = new Map(players.map((row) => [row.key, row]));
+  assert.deepEqual(
+    ['pair:carlos:daniel', 'member:daniel', 'maya'].map((key) => {
+      const { gamesPlayed, wins, averageScore } = byKey.get(key);
+      return [gamesPlayed, wins, averageScore];
+    }),
+    [[2, 1, 8], [1, 0, 3], [3, 2, 19 / 3]],
+  );
+  assert(!byKey.has('member:carlos'));
+});
+
 test('statistics respects lowest ranking and counts every tied winner', () => {
   const result = calculateStatistics([session('one', 'lowest', { A: 3, B: 3, C: 5 })]);
   assert.deepEqual(result.players.map(({ displayName, wins }) => [displayName, wins]), [['A', 1], ['B', 1], ['C', 0]]);

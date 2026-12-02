@@ -24,6 +24,8 @@ While signed in and online, use **Copy to group** for a single local session or 
 
 The batch uses the same player choices across the selected sessions. The group copies keep the original dates and scoring rules without changing your local history. Already copied sessions are skipped, even from overlapping backups on different devices. If some sessions fail, you can retry the remaining ones from the same dialog.
 
+Choose **Shared seat** in the copy dialog or when picking players for a new group session. Select two group members who played one position. The session keeps one score for the pair, with no separate account and no credit to either member’s solo stats. See the [future Elo decision](docs/elo.md).
+
 To install the app, open it through the local server (or another HTTPS/local development server) in a browser that supports PWAs and use its Install App option. After the first load, turn off the network and reload or navigate within the app to verify the offline shell works.
 
 When changing files listed in `web_app/service-worker.js`, increment `CACHE_VERSION` so installed copies fetch the new shell on their next visit.

@@ -2,12 +2,16 @@ import { BUILTIN_GAMES, getGameName } from '../web_app/src/data/games.js';
 import { MARIO_KART_ITEM_PRESETS } from '../web_app/src/data/mario-kart.js';
 import { getScoringEngine } from '../web_app/src/scoring/engines.js';
 import { validateMetadata, validateScoring } from '../web_app/src/state/repositories.js';
+import { seatIdentityError, seatUserIds } from '../web_app/src/utils/seats.js';
 import { bind, digest, first, HttpError, identifier, json, now, readJson, requireValue, revision, rows, string } from './http.js';
 import { currentUser } from './auth.js';
 
-const fields = `s.*, (SELECT json_group_array(json_object('id', participant_id, 'userId', user_id, 'displayName', display_name))
-  FROM (SELECT participant_id, user_id, display_name FROM session_participants p
-    WHERE p.group_id = s.group_id AND p.session_id = s.id ORDER BY position)) AS participants`;
+const sharedSeatSql = `json((SELECT json_group_array(json_object('userId', user_id, 'displayName', display_name))
+  FROM (SELECT user_id, display_name FROM shared_seat_members m
+    WHERE m.group_id = p.group_id AND m.session_id = p.session_id AND m.participant_id = p.participant_id ORDER BY position)))`;
+const fields = `s.*, (SELECT json_group_array(json_object(
+  'id', p.participant_id, 'userId', p.user_id, 'displayName', p.display_name, 'sharedSeat', ${sharedSeatSql}))
+  FROM (SELECT * FROM session_participants WHERE group_id = s.group_id AND session_id = s.id ORDER BY position) p) AS participants`;
 
 function readEntries(source, participants, categories = []) {
   const entries = JSON.parse(source);
@@ -36,6 +40,7 @@ function readEntries(source, participants, categories = []) {
 function serialize(row) {
   const snapshot = JSON.parse(row.scoring_snapshot);
   const participants = JSON.parse(row.participants);
+  for (const seat of participants) if (!seat.sharedSeat.length) delete seat.sharedSeat;
   return {
     schemaVersion: 3,
     id: row.id,
@@ -73,18 +78,30 @@ export async function history(url, db, groupId) {
 
 function normalizeParticipants(input) {
   requireValue(Array.isArray(input) && input.length >= 2 && input.length <= 30, 'errors.playersMinimum');
-  const participants = input.map((part) => ({
-    id: identifier(part?.id),
-    userId: part.userId == null ? null : identifier(part.userId),
-    displayName: string(part.displayName, 100),
-  }));
-  const keys = participants.map(({ userId, displayName }) => userId ? `member:${userId}` : `guest:${displayName.toLowerCase()}`);
-  requireValue(new Set(keys).size === keys.length && new Set(participants.map(({ id }) => id)).size === participants.length, 'errors.playersUnique');
+  const participants = input.map((part) => {
+    const id = identifier(part?.id);
+    const userId = part.userId == null ? null : identifier(part.userId);
+    if (!Object.hasOwn(part, 'sharedSeat')) return { id, userId, displayName: string(part.displayName, 100) };
+    requireValue(!userId && Array.isArray(part.sharedSeat) && part.sharedSeat.length === 2, 'errors.sharedSeatMembers');
+    const sharedSeat = part.sharedSeat.map((member) => ({
+      userId: identifier(member?.userId),
+      displayName: string(member.displayName, 100),
+    }));
+    return { id, userId, displayName: string(part.displayName, 203), sharedSeat };
+  });
+  const error = seatIdentityError(participants);
+  requireValue(!error, error);
+  requireValue(new Set(participants.map(({ id }) => id)).size === participants.length, 'errors.playersUnique');
   return participants;
 }
 
 async function validateLinks(db, groupId, participants, previous, date) {
-  const linkedIds = participants.filter(({ userId, id }) => userId && !previous.some((part) => part.id === id && part.userId === userId)).map(({ userId }) => userId);
+  const previousLinks = new Map(previous.map((part) => [part.id, seatUserIds(part)]));
+  const linkedIds = participants.flatMap((part) => {
+    const prior = previousLinks.get(part.id);
+    const ids = seatUserIds(part);
+    return prior ? ids.filter((id) => !prior.includes(id)) : ids;
+  });
   if (!linkedIds.length) return;
   const membership = date === null ? 'm.removed_at IS NULL' : '(m.removed_at IS NULL OR m.removed_at >= ?)';
   const links = await rows(db, `SELECT m.user_id FROM group_members m JOIN users u ON u.id = m.user_id
@@ -261,8 +278,9 @@ export async function syncMatch(request, db, user, groupId) {
   const lookup = await first(db, `SELECT r.result, r.request_digest, s.created_by, s.deleted_at, s.revision, s.played_at,
     s.builtin_game_id, s.custom_game_id, s.game_revision,
     CASE WHEN ? AND s.revision = ? THEN s.scoring_snapshot END AS scoring_snapshot,
-    CASE WHEN ? AND s.revision = ? THEN (SELECT json_group_array(json_object('id', participant_id, 'userId', user_id))
-      FROM session_participants WHERE group_id = s.group_id AND session_id = s.id AND user_id IS NOT NULL) END AS participants
+    CASE WHEN ? AND s.revision = ? THEN (SELECT json_group_array(json_object(
+      'id', p.participant_id, 'userId', p.user_id, 'sharedSeat', ${sharedSeatSql}))
+      FROM session_participants p WHERE p.group_id = s.group_id AND p.session_id = s.id) END AS participants
     FROM (SELECT 1)
     LEFT JOIN sync_receipts r ON r.group_id = ? AND r.user_id = ? AND r.operation_id = ?
     LEFT JOIN game_sessions s ON r.result IS NULL AND s.group_id = ? AND s.id = ?`,
@@ -285,7 +303,7 @@ export async function syncMatch(request, db, user, groupId) {
     : 'EXISTS (SELECT 1 FROM game_sessions WHERE group_id = ? AND id = ? AND revision = ? AND deleted_at IS NULL)';
   const gate = 'EXISTS (SELECT 1 FROM sync_receipts WHERE group_id = ? AND user_id = ? AND operation_id = ? AND attempt_id = ?)';
   const gateParams = [...receiptParams, attempt];
-  const importedLinks = importing ? match.participants.flatMap(({ userId }) => userId ? [userId] : []) : [];
+  const importedLinks = importing ? match.participants.flatMap(seatUserIds) : [];
   const linksGate = importedLinks.length ? `AND NOT EXISTS (
     SELECT 1 FROM json_each(?) AS link WHERE NOT EXISTS (
       SELECT 1 FROM group_members m JOIN users u ON u.id = m.user_id
@@ -325,6 +343,11 @@ export async function syncMatch(request, db, user, groupId) {
     statements.push(bind(db, `INSERT INTO session_participants (group_id, session_id, participant_id, user_id, position, display_name)
       SELECT ?, ?, json_extract(value,'$.id'), json_extract(value,'$.userId'), key, json_extract(value,'$.displayName')
       FROM json_each(?) WHERE ${gate}`, groupId, id, participants, ...gateParams));
+    if (match.participants.some((seat) => seat.sharedSeat)) {
+      statements.push(bind(db, `INSERT INTO shared_seat_members (group_id, session_id, participant_id, position, user_id, display_name)
+        SELECT ?, ?, json_extract(p.value,'$.id'), m.key, json_extract(m.value,'$.userId'), json_extract(m.value,'$.displayName')
+        FROM json_each(?) p JOIN json_each(p.value, '$.sharedSeat') m WHERE ${gate}`, groupId, id, participants, ...gateParams));
+    }
   }
   const [claim] = await db.batch(statements);
   if (claim.meta.changes) return json(result);

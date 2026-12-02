@@ -1,4 +1,4 @@
-import { groupPlayerKey } from './group-players.js';
+import { groupPlayerKey } from '../utils/seats.js';
 import { getGameName } from '../data/games.js';
 import { MARIO_KART_CC_OPTIONS, MARIO_KART_ITEMS, MARIO_KART_ITEM_PRESETS, itemPresetName } from '../data/mario-kart.js';
 
