@@ -2,6 +2,7 @@ import { findGame, getGameName } from './data/games.js';
 import { latestCustomItemIds } from './data/mario-kart.js';
 import { applyStaticTranslations, createTranslator, resolveLocale, saveLocale } from './i18n.js';
 import { getScoringEngine } from './scoring/engines.js';
+import { replayMarioKartElo } from './scoring/elo.js';
 import { LocalGameRepository, LocalSessionRepository, createId, exportBackup, exportSessionBackup, importBackup, migrateStorage } from './state/repositories.js';
 import { GroupGameRepository, GroupRepository, GroupSessionRepository } from './state/cloud.js';
 import { blankPlayer, playerPicker, validateGroupPlayers } from './ui/group-players.js';
@@ -40,6 +41,7 @@ let newGroupPlayers = [];
 let editingGameRevision;
 let savingSession = false;
 const state = { activeSession: null, activeEditorState: { draft: {}, editingRoundId: null }, editingSessionId: null, games: [], sessions: [], historyGrouped: false, gameFilters: { query: '' }, draftScoreCategories: [], competitiveEntryMode: null };
+let elo = null;
 const copySelection = { active: false, ids: new Set() };
 const browserLanguages = navigator.languages?.length ? navigator.languages : [navigator.language];
 let i18n = createTranslator(resolveLocale(localStorage, browserLanguages));
@@ -129,11 +131,12 @@ function renderDynamic(renderEditor = false) {
     onImport: group.repository ? null : (file) => run(() => importSessions(file)),
     onCopy: !group.repository && group.account && group.groups.length ? copyLocalSessions : null,
     copySelection,
+    eloBySession: elo?.bySession,
   }, i18n, state.historyGrouped, (grouped) => {
     state.historyGrouped = grouped;
     renderDynamic();
   });
-  renderStatistics(dom.statistics, state.sessions, state.games, i18n);
+  renderStatistics(dom.statistics, state.sessions, state.games, i18n, elo?.standings);
   renderGameManager(dom.gamesList, state.games, canManageGames ? {
     duplicate: async (id) => run(async () => {
       const copyName = (name, number) => i18n.t(number === 1 ? 'games.copy' : 'games.copyNumber', { name, number });
@@ -159,9 +162,14 @@ function renderDynamic(renderEditor = false) {
 async function refresh() {
   const games = gameRepository;
   const sessions = sessionRepository;
-  const result = await Promise.all([games.list(), sessions.list()]);
-  if (games !== gameRepository || sessions !== sessionRepository) return;
-  [state.games, state.sessions] = result;
+  const snapshot = group.snapshot;
+  const [gameList, history] = await Promise.all([
+    games.list(), group.repository ? sessions.history() : sessions.list().then((visible) => ({ visible })),
+  ]);
+  if (games !== gameRepository || sessions !== sessionRepository || snapshot !== group.snapshot) return;
+  state.games = gameList;
+  state.sessions = history.visible;
+  elo = history.confirmed ? replayMarioKartElo(history.confirmed) : null;
   renderDynamic();
 }
 
@@ -386,6 +394,7 @@ const groups = installGroups({
       clearGameForm();
       state.sessions = [];
       state.games = [];
+      elo = null;
       dom.playersInput.value = '';
       newGroupPlayers = [blankPlayer(), blankPlayer()];
       gameRepository = group.repository ? new GroupGameRepository(group.repository) : localGames;

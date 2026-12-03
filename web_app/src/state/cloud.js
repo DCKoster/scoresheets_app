@@ -274,8 +274,14 @@ export class GroupGameRepository {
 export class GroupSessionRepository {
   constructor(group) { this.group = group; }
   async list() {
+    return (await this.history()).visible;
+  }
+  async history() {
     const { snapshot, operations } = await this.group.read();
-    return snapshot ? visibleMatches(snapshot, operations, this.group.accountId) : [];
+    return {
+      confirmed: snapshot?.sessions ?? null,
+      visible: snapshot ? visibleMatches(snapshot, operations, this.group.accountId) : [],
+    };
   }
   async save(match) {
     const { pending, syncError, ...payload } = match;

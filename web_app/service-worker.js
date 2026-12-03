@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'scoresheets-shell-v28';
+const CACHE_VERSION = 'scoresheets-shell-v29';
 
 const APP_SHELL = [
   '/',
@@ -15,6 +15,7 @@ const APP_SHELL = [
   './src/state/repositories.js',
   './src/state/cloud.js',
   './src/scoring/engines.js',
+  './src/scoring/elo.js',
   './src/ui/navigation.js',
   './src/ui/groups.js',
   './src/ui/group-players.js',

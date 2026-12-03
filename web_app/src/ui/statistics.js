@@ -809,9 +809,33 @@ function localDayBoundary(value, end = false) {
   if (!value) return null; const [year, month, day] = value.split('-').map(Number); const date = new Date(year, month - 1, day, end ? 23 : 0, end ? 59 : 0, end ? 59 : 0, end ? 999 : 0); return date.getTime();
 }
 
+function renderEloStandings(container, standings, i18n) {
+  const section = node('section', '', 'statistics-elo');
+  section.setAttribute('aria-labelledby', 'statistics-elo-title');
+  const heading = node('h3', i18n.t('elo.title'));
+  heading.id = 'statistics-elo-title';
+  section.append(heading, node('p', i18n.t('elo.description')));
+  const rating = new Intl.NumberFormat(i18n.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  for (const [shared, label, empty] of [[false, 'elo.solo', 'elo.noSolo'], [true, 'elo.shared', 'elo.noShared']]) {
+    const rows = standings.filter((entry) => entry.shared === shared);
+    if (rows.length) {
+      renderSortableTable(section, [
+        { key: 'displayName', type: 'text', label: i18n.t('statistics.player') },
+        { key: 'rating', label: i18n.t('elo.rating'), render: (entry) => rating.format(entry.rating) },
+        { key: 'ratedRaces', label: i18n.t('elo.ratedRaces') },
+        { key: 'provisional', label: i18n.t('elo.status'), render: (entry) => i18n.t(entry.provisional ? 'elo.provisional' : 'elo.established') },
+      ], rows, i18n, { caption: i18n.t(label), defaultKey: 'rating' });
+    } else {
+      section.append(node('h4', i18n.t(label)), node('p', i18n.t(empty)));
+    }
+  }
+  container.append(section);
+}
+
 /** Render the Statistics tab using the already-loaded session history. */
-export function renderStatistics(container, sessions, games, i18n) {
+export function renderStatistics(container, sessions, games, i18n, eloStandings) {
   container.replaceChildren();
+  if (eloStandings) renderEloStandings(container, eloStandings, i18n);
   const playerNames = [...new Map(sessions.flatMap((session) => (session.participants ?? []).map((participant) => [groupPlayerKey(participant), String(participant.displayName).trim()]))).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const filters = { playerKeys: [], sharedOnly: false, from: null, to: null };
   const controls = node('section', '', 'statistics-filter-panel'); controls.setAttribute('aria-label', i18n.t('statistics.filters'));

@@ -13,7 +13,17 @@ export function groupSessionsByGame(sessions) {
   return [...groups.values()];
 }
 
-function renderSession(session, currentNames, { onDelete, onEdit, onExportSession, onCopy, selection }, i18n) {
+function renderEloChanges(key, changes, i18n) {
+  const options = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+  const rating = new Intl.NumberFormat(i18n.locale, options);
+  const signed = new Intl.NumberFormat(i18n.locale, { ...options, signDisplay: 'exceptZero' });
+  const text = changes.map(({ displayName, change, after }) => i18n.t('elo.seatChange', {
+    name: displayName, change: signed.format(change), rating: rating.format(after),
+  })).join(' · ');
+  return node('div', i18n.t(key, { changes: text }), 'history-elo-change');
+}
+
+function renderSession(session, currentNames, { onDelete, onEdit, onExportSession, onCopy, selection, elo }, i18n) {
   const item = node('div', '', 'list-item');
   const heading = node('div', '', 'history-session-heading');
   const game = currentNames.get(session.gameId) ?? session.gameNameAtPlay;
@@ -76,9 +86,12 @@ function renderSession(session, currentNames, { onDelete, onEdit, onExportSessio
   }
   if (session.scoring.engineId === 'mario-kart-8') {
     const details = node('details', ''); details.append(node('summary', i18n.t('session.roundDetails')));
+    if (elo) details.append(renderEloChanges('elo.sessionChange', elo.net, i18n));
     (session.entries.races ?? []).forEach((race, index) => {
       const scores = session.participants.filter((participant) => race.participantIds.includes(participant.id)).map((participant) => `${participant.displayName} ${race.points[participant.id]}`).join(' | ');
       details.append(node('div', i18n.t('marioKart.raceSummary', { number: index + 1, track: race.track || i18n.t('marioKart.trackNotSet'), cc: race.cc, itemSet: race.itemSet, scores })));
+      const changes = elo?.byRace.get(race.id);
+      if (changes) details.append(renderEloChanges('elo.raceChange', changes, i18n));
     });
     item.append(details);
   }
@@ -86,7 +99,7 @@ function renderSession(session, currentNames, { onDelete, onEdit, onExportSessio
 }
 
 export function renderSavedSessions(savedList, sessions, games, options, i18n, grouped = false, onGroupChange = () => {}) {
-  const { onDelete, onEdit, onExport, onExportSession, onImport, onCopy, copySelection, canEdit = () => true } = options;
+  const { onDelete, onEdit, onExport, onExportSession, onImport, onCopy, copySelection, eloBySession, canEdit = () => true } = options;
   savedList.replaceChildren();
   const toggle = node('button', i18n.t('session.groupByGame'), 'secondary history-group-toggle');
   toggle.type = 'button'; toggle.setAttribute('aria-pressed', String(grouped));
@@ -153,6 +166,7 @@ export function renderSavedSessions(savedList, sessions, games, options, i18n, g
     } : {
       ...(canEdit(session) ? { onDelete, onEdit } : {}), onExportSession,
       onCopy: onCopy && (() => onCopy([session])),
+      elo: !session.pending && !session.syncError ? eloBySession?.get(session.id) : null,
     }, i18n);
     if (selecting) checkboxes.push([session.id, item.querySelector('input[type="checkbox"]')]);
     return item;

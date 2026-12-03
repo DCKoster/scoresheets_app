@@ -249,11 +249,14 @@ summary { border-radius: 4px; }
 .shared-seat-picker label { min-width: 0; margin: 0; font-size: .9rem; }
 .shared-seat-picker select { margin-top: 3px; }
 .history-shared-seat { display: block; color: var(--muted); }
+.history-elo-change { color: var(--muted); font-size: 0.875rem; margin-bottom: 0.4rem; }
 .copy-credentials { padding: .75rem; margin-block: .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card-alt); }
 .copy-credentials h3 { margin: 0; }
 .round-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
 .round-edit { flex: 0 0 auto; width: auto; margin: 0; padding: 6px 10px; }
 .statistics-filter-panel { margin: 8px 0 18px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-alt); }
+.statistics-elo { margin-bottom: 18px; }
+.statistics-elo .statistics-table-scroll + .statistics-table-scroll { margin-top: 12px; }
 .statistics-global-filters { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(150px, 1fr) minmax(170px, 1fr) auto; align-items: end; gap: 10px; }
 .statistics-global-filters > label { margin: 0; }
 .statistics-player-filter { position: relative; margin: 0; }

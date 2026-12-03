@@ -116,6 +116,70 @@ async function countPending(expected) {
 const history = () => request(groupPath('matches'), accounts.bob);
 const find = async (guest) => (await history()).sessions.find(({ participants }) => participants.some(({ displayName }) => displayName === guest));
 
+async function verifyElo() {
+  const id = randomUUID();
+  const teamName = `Elo team ${id.slice(0, 8)}`;
+  const participants = [
+    { id: 'alice', userId: accounts.alice.id, displayName: 'Alice' },
+    { id: 'team', displayName: teamName, sharedSeat: [
+      { userId: accounts.bob.id, displayName: 'Bob' },
+      { userId: accounts.owner.id, displayName: 'Owner' },
+    ] },
+  ];
+  const races = ['Mario Kart Stadium', 'Water Park'].map((track) => ({
+    id: randomUUID(), track, cc: '150cc', itemSet: 'normal', itemIds: [],
+    participantIds: ['alice', 'team'], placements: { alice: 1, team: 2 },
+  }));
+  const response = await page.request.post(origin + groupPath('sync'), {
+    headers: { Origin: origin, 'X-Scoresheets-Account': accounts.alice.id },
+    data: {
+      id, type: 'save', operationId: randomUUID(), expectedRevision: 0,
+      match: { id, gameId: 'mario-kart-8', createdAt: '2021-01-02T12:00:00.000Z', participants, entries: { races } },
+    },
+  });
+  assert.equal(response.status(), 200, 'Seed a synced two-race Mario Kart session');
+  await page.locator('#group-refresh').click();
+
+  await page.getByRole('button', { name: 'Statistics', exact: true }).click();
+  const solo = page.getByRole('table', { name: 'Solo players' }).getByRole('row').filter({ hasText: 'Alice' });
+  const shared = page.getByRole('table', { name: 'Shared-seat teams' }).getByRole('row').filter({ hasText: teamName });
+  await solo.getByText('1,530.5', { exact: true }).waitFor();
+  await shared.getByText('1,469.5', { exact: true }).waitFor();
+  assert.deepEqual(await solo.getByRole('cell').allTextContents(), ['Alice', '1,530.5', '2', 'Provisional']);
+  await page.locator('.statistics-filter-panel select').selectOption('30');
+  await solo.getByText('1,530.5', { exact: true }).waitFor();
+
+  await page.getByRole('button', { name: 'Session History' }).click();
+  const card = page.locator('#saved-list .list-item').filter({ hasText: teamName });
+  await card.getByText('Round details', { exact: true }).click();
+  await card.getByText(/Session Elo change: Alice \+30\.5/).waitFor();
+  assert.equal(await card.getByText(/Race Elo change:/).count(), 2);
+  await card.getByText(/Race Elo change: Alice \+16\.0/).waitFor();
+
+  await context.setOffline(true);
+  await card.getByRole('button', { name: 'Edit session' }).click();
+  await page.locator('.mario-races .round-row').first().getByRole('button', { name: 'Edit', exact: true }).click();
+  const positions = page.locator('.mario-placement-row');
+  await positions.nth(0).getByRole('button', { name: 'Place 3', exact: true }).click();
+  await positions.nth(1).getByRole('button', { name: 'Place 1', exact: true }).click();
+  await positions.nth(0).getByRole('button', { name: 'Place 2', exact: true }).click();
+  await page.getByRole('button', { name: 'Update race' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await card.getByText('Pending sync', { exact: true }).waitFor();
+  assert.equal(await card.locator('.history-elo-change').count(), 0, 'Pending session edits have no Elo annotations');
+  await page.getByRole('button', { name: 'Statistics', exact: true }).click();
+  await solo.getByText('1,530.5', { exact: true }).waitFor();
+
+  await context.setOffline(false);
+  await countPending(0);
+  await solo.getByText('1,501.5', { exact: true }).waitFor();
+  await shared.getByText('1,498.5', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Session History' }).click();
+  await card.getByText('Round details', { exact: true }).click();
+  await card.getByText(/Session Elo change: Alice \+1\.5/).waitFor();
+  await card.getByText(/Race Elo change: Alice -16\.0/).waitFor();
+}
+
 async function verifyCopy() {
   const localId = randomUUID();
   const guest = `Local guest ${localId.slice(0, 8)}`;
@@ -169,6 +233,7 @@ async function verifyCopy() {
       { ...original.participants[1], userId: null },
     ]);
     await dialogs[0].getByRole('button', { name: 'Open group history' }).click();
+    await page.waitForFunction((id) => document.querySelector('#group-choice').value === id, groupA.id);
     await page.locator('#saved-list').getByText(guest, { exact: false }).waitFor();
     assert.equal(await page.locator('#group-choice').inputValue(), groupA.id);
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('scoresheets-web-sessions-v2')));
@@ -335,6 +400,7 @@ try {
   await verifyCopy();
   await selectGroup();
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await verifyElo();
   const guest = `Offline ${randomUUID().slice(0, 7)}`;
   await context.setOffline(true);
   await record(guest);
@@ -445,6 +511,7 @@ try {
   assert.equal((await cachedGroup()).snapshot, null);
   assert.equal(await page.locator('#group-choice').inputValue(), '');
   assert.equal(await page.locator('#saved-list').getByText(guest, { exact: false }).count(), 0);
+  assert.equal(await page.locator('.statistics-elo').count(), 0, 'Local mode does not retain a private group rating');
 
   await context.setOffline(true);
   await page.locator('#group-sign-out').click();
@@ -461,7 +528,7 @@ try {
   await page.getByRole('button', { name: 'Session History' }).click();
   await status(guest);
   assert.equal(await page.locator('#group-pending').isVisible(), false);
-  console.log('Browser verified shared-seat import, creation and editing, batch copying, deduplication, and offline group sync.');
+  console.log('Browser verified race Elo, shared seats, batch copying, deduplication, and offline group sync.');
 } finally {
   if (context) await context.close();
   if (traceFile) await writeFile(traceFile, JSON.stringify(samples), { mode: 0o600, flag: 'wx' });
