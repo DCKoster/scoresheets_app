@@ -47,7 +47,17 @@ const copySelection = { active: false, ids: new Set() };
 const browserLanguages = navigator.languages?.length ? navigator.languages : [navigator.language];
 let i18n = createTranslator(resolveLocale(localStorage, browserLanguages));
 
-function reportError(message) { dom.error.textContent = message; dom.error.classList.toggle('hidden', !message); }
+function reportNotice(message) {
+  const notice = byId('app-notice');
+  notice.textContent = message;
+  notice.classList.toggle('hidden', !message);
+}
+
+function reportError(message) {
+  reportNotice('');
+  dom.error.textContent = message;
+  dom.error.classList.toggle('hidden', !message);
+}
 function localized(key, parameters = {}) {
   if (!key) return '';
   const values = { ...parameters };
@@ -293,7 +303,7 @@ async function importSessions(file) {
   try { backup = JSON.parse(await file.text()); } catch { throw new Error('errors.backupInvalid'); }
   const result = await importBackup(localStorage, backup);
   await refresh();
-  reportError(i18n.t('backup.importResult', { importedSessions: result.imported.sessions, importedGames: result.imported.games, skippedSessions: result.skipped.sessions, skippedGames: result.skipped.games }));
+  reportNotice(i18n.t('backup.importResult', { importedSessions: result.imported.sessions, importedGames: result.imported.games, skippedSessions: result.skipped.sessions, skippedGames: result.skipped.games }));
 }
 
 function beginEdit(game) {

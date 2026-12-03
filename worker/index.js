@@ -1,6 +1,6 @@
 import { currentUser, recoverOwner, signIn, signOut } from './auth.js';
 import { addMember, archiveTemplate, createGroup, listGroups, listTemplates, removeMember, replaceMemberCode, roster, saveTemplate } from './groups.js';
-import { history, importStatus, syncMatch } from './matches.js';
+import { history, importPreflight, importStatus, syncMatch } from './matches.js';
 import { HttpError, identifier, json, requireValue } from './http.js';
 
 async function api(request, env, url) {
@@ -38,6 +38,10 @@ async function api(request, env, url) {
   }
   if (resource === 'matches' && method === 'GET' && !item) return history(url, db, groupId);
   if (resource === 'import-status' && method === 'POST' && !item) return importStatus(request, db, groupId);
+  if (resource === 'import-preflight' && method === 'POST' && !item) {
+    requireValue(request.headers.get('X-Scoresheets-Account') === user.id, 'cloud.accountMismatch', 401);
+    return importPreflight(request, url, db, user, groupId);
+  }
   if (resource === 'sync' && method === 'POST' && !item) {
     requireValue(request.headers.get('X-Scoresheets-Account') === user.id, 'cloud.accountMismatch', 401);
     return syncMatch(request, db, user, groupId);

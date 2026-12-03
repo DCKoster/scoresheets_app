@@ -1,5 +1,7 @@
 import { rankTotals } from '../scoring/engines.js';
 import { getGameName } from '../data/games.js';
+import { isSessionDate } from '../utils/dates.js';
+import { formatRoundScores } from './round-scores.js';
 
 function node(tag, text, className) { const value = document.createElement(tag); value.textContent = text; if (className) value.className = className; return value; }
 
@@ -79,7 +81,7 @@ function renderSession(session, currentNames, { onDelete, onEdit, onExportSessio
   if (session.scoring.engineId === 'round-sum') {
     const details = node('details', ''); details.append(node('summary', i18n.t('session.roundDetails')));
     session.entries.rounds.forEach((round, index) => {
-      const scores = session.participants.map((participant) => `${participant.displayName} ${round.scores[participant.id]}`).join(' | ');
+      const scores = formatRoundScores(session, round, i18n.locale);
       details.append(node('div', i18n.t('session.round', { number: index + 1, scores })));
     });
     item.append(details);
@@ -105,18 +107,20 @@ export function renderSavedSessions(savedList, sessions, games, options, i18n, g
   toggle.type = 'button'; toggle.setAttribute('aria-pressed', String(grouped));
   toggle.addEventListener('click', () => onGroupChange(!grouped));
   const exportButton = node('button', i18n.t('backup.export'), 'secondary history-export'); exportButton.type = 'button'; if (onExport) exportButton.addEventListener('click', onExport);
-  const importLabel = node('label', i18n.t('backup.import'), 'secondary history-import');
+  const importButton = node('button', i18n.t('backup.import'), 'secondary history-import');
+  importButton.type = 'button';
   const importInput = document.createElement('input'); importInput.type = 'file'; importInput.accept = 'application/json,.json'; importInput.className = 'hidden';
   importInput.addEventListener('change', async () => { if (importInput.files?.[0]) await onImport(importInput.files[0]); importInput.value = ''; });
-  importLabel.append(importInput);
-  const controls = node('div', '', 'history-controls'); controls.append(toggle); if (onExport) controls.append(exportButton); if (onImport) controls.append(importLabel); savedList.append(controls);
+  importButton.addEventListener('click', () => importInput.click());
+  const controls = node('div', '', 'history-controls'); controls.append(toggle); if (onExport) controls.append(exportButton); if (onImport) controls.append(importButton, importInput); savedList.append(controls);
   if (!sessions.length) return savedList.append(node('p', i18n.t('session.noneSaved')));
 
-  const selecting = onCopy && copySelection?.active;
+  const copyable = onCopy ? sessions.filter(({ createdAt }) => isSessionDate(createdAt)) : [];
+  const selecting = copyable.length && copySelection?.active;
   const checkboxes = [];
   let updateSelection;
-  if (onCopy && copySelection) {
-    const ids = new Set(sessions.map(({ id }) => id));
+  if (copyable.length && copySelection) {
+    const ids = new Set(copyable.map(({ id }) => id));
     for (const id of copySelection.ids) if (!ids.has(id)) copySelection.ids.delete(id);
     const select = node('button', i18n.t(selecting ? 'games.cancel' : 'cloud.selectSessions'), 'secondary history-select');
     select.type = 'button';
@@ -138,15 +142,15 @@ export function renderSavedSessions(savedList, sessions, games, options, i18n, g
         const selected = copySelection.ids.size;
         count.textContent = i18n.t('cloud.copySelected', { count: selected });
         copy.disabled = selected === 0;
-        selectAll.textContent = i18n.t(selected === sessions.length ? 'cloud.clearSelection' : 'cloud.selectAllSessions');
+        selectAll.textContent = i18n.t(selected === copyable.length ? 'cloud.clearSelection' : 'cloud.selectAllSessions');
         checkboxes.forEach(([id, input]) => { input.checked = copySelection.ids.has(id); });
       };
       selectAll.addEventListener('click', () => {
-        if (copySelection.ids.size === sessions.length) copySelection.ids.clear();
+        if (copySelection.ids.size === copyable.length) copySelection.ids.clear();
         else ids.forEach((id) => copySelection.ids.add(id));
         updateSelection();
       });
-      copy.addEventListener('click', () => onCopy(sessions.filter(({ id }) => copySelection.ids.has(id)), true));
+      copy.addEventListener('click', () => onCopy(copyable.filter(({ id }) => copySelection.ids.has(id)), true));
       controls.append(selectAll, copy, count);
       updateSelection();
     }
@@ -154,7 +158,8 @@ export function renderSavedSessions(savedList, sessions, games, options, i18n, g
 
   const currentNames = new Map(games.map((game) => [game.id, getGameName(game, i18n.locale)]));
   const render = (session) => {
-    const item = renderSession(session, currentNames, selecting ? {
+    const validDate = isSessionDate(session.createdAt);
+    const item = renderSession(session, currentNames, selecting && validDate ? {
       selection: {
         checked: copySelection.ids.has(session.id),
         onChange: (checked) => {
@@ -165,10 +170,10 @@ export function renderSavedSessions(savedList, sessions, games, options, i18n, g
       },
     } : {
       ...(canEdit(session) ? { onDelete, onEdit } : {}), onExportSession,
-      onCopy: onCopy && (() => onCopy([session])),
+      onCopy: onCopy && validDate && (() => onCopy([session])),
       elo: !session.pending && !session.syncError ? eloBySession?.get(session.id) : null,
     }, i18n);
-    if (selecting) checkboxes.push([session.id, item.querySelector('input[type="checkbox"]')]);
+    if (selecting && validDate) checkboxes.push([session.id, item.querySelector('input[type="checkbox"]')]);
     return item;
   };
   if (!grouped) {

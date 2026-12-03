@@ -76,6 +76,22 @@ test('Mario Kart sessions pass backup validation and round-trip totals', async (
   assert.deepEqual(JSON.parse(storage.getItem(SESSIONS_KEY))[0].totals, { a: 15, b: 12 });
 });
 
+test('one invalid date rejects the entire backup before any records are written', async () => {
+  const storage = new MemoryStorage();
+  const valid = {
+    id: 'valid-date', gameId: 'regenwormen', gameNameAtPlay: 'Pick-omino', createdAt: '2021-04-06T15:45:00+02:00',
+    participants: [{ id: 'a', displayName: 'Alice' }, { id: 'b', displayName: 'Bob' }],
+    scoring: { engineId: 'final-total', ranking: 'highest' }, entries: { values: { a: 2, b: 3 } }, totals: { a: 2, b: 3 },
+  };
+  for (const createdAt of [undefined, '', 'not a date']) {
+    await assert.rejects(importBackup(storage, {
+      schemaVersion: 1, customGames: [], sessions: [valid, { ...valid, id: 'bad-date', createdAt }],
+    }), /errors\.backupInvalid/);
+    assert.equal(storage.getItem(SESSIONS_KEY), null);
+  }
+  assert.equal((await importBackup(storage, { schemaVersion: 1, customGames: [], sessions: [valid] })).imported.sessions, 1);
+});
+
 test('backups export custom records and import only non-conflicting valid records', async () => {
   const source = new MemoryStorage();
   const gameRepository = new LocalGameRepository(source);

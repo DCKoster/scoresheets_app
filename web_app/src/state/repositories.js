@@ -1,6 +1,7 @@
 import { BUILTIN_GAMES, getAllGameNames, getGameName } from '../data/games.js';
 import { getScoringEngine } from '../scoring/engines.js';
 import { seatIdentityError } from '../utils/seats.js';
+import { isSessionDate } from '../utils/dates.js';
 
 export const CUSTOM_GAMES_KEY = 'scoresheets-web-games-v2';
 export const SESSIONS_KEY = 'scoresheets-web-sessions-v2';
@@ -82,7 +83,7 @@ function validParticipants(participants) {
 function validateBackupSession(session) {
   if (!session || typeof session !== 'object' || typeof session.id !== 'string' || !session.id
     || typeof session.gameId !== 'string' || typeof session.gameNameAtPlay !== 'string'
-    || typeof session.createdAt !== 'string' || !validParticipants(session.participants)) return false;
+    || !isSessionDate(session.createdAt) || !validParticipants(session.participants)) return false;
   try {
     validateScoring(session.scoring);
     const engine = getScoringEngine(session.scoring.engineId);

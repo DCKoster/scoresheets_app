@@ -94,7 +94,7 @@ function drawPlot(container, timeline, contestants, start, i18n) {
     return;
   }
 
-  const width = 620, height = 260, left = 54, right = 18, top = 14, bottom = 38;
+  const width = 620, height = 260, left = 104, right = 18, top = 20, bottom = 45;
   const last = timeline.length - 1;
   const x = (index) => start === last ? (left + width - right) / 2
     : left + (index - start) / (last - start) * (width - left - right);
@@ -112,19 +112,23 @@ function drawPlot(container, timeline, contestants, start, i18n) {
   const tickText = new Intl.NumberFormat(i18n.locale);
   const title = i18n.t('elo.chartTitle');
   const svg = svgNode('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': title, class: 'statistics-line-svg elo-line-svg' });
+  const graph = node('div', undefined, 'elo-plot');
+  graph.append(svg);
   const text = (value, x, y, anchor = 'start') => {
-    const label = svgNode('text', { x, y, 'text-anchor': anchor, class: 'statistics-axis-label' });
-    label.textContent = value;
-    svg.append(label);
+    const label = node('span', value, `elo-axis-label ${anchor}`);
+    label.setAttribute('aria-hidden', 'true');
+    label.style.left = `${100 * x / width}%`;
+    label.style.top = `${100 * y / height}%`;
+    graph.append(label);
   };
   for (let tick = min; tick <= max; tick += step) {
     svg.append(svgNode('line', { x1: left, x2: width - right, y1: y(tick), y2: y(tick), class: 'statistics-axis' }));
-    text(tickText.format(tick), left - 6, y(tick) + 4, 'end');
+    text(tickText.format(tick), left - 9, y(tick), 'end');
   }
   const firstDay = date.format(new Date(timeline[start].playedAt));
   const lastDay = date.format(new Date(timeline[last].playedAt));
-  text(firstDay, firstDay === lastDay ? (left + width - right) / 2 : left, height - 12, firstDay === lastDay ? 'middle' : 'start');
-  if (lastDay !== firstDay) text(lastDay, width - right, height - 12, 'end');
+  text(firstDay, firstDay === lastDay ? (left + width - right) / 2 : left, height - 17, firstDay === lastDay ? 'middle' : 'start');
+  if (lastDay !== firstDay) text(lastDay, width - right, height - 17, 'end');
   series.forEach(({ points }, index) => {
     if (!points.length) return;
     const [first, ...later] = points;
@@ -167,6 +171,6 @@ function drawPlot(container, timeline, contestants, start, i18n) {
   };
   slider.addEventListener('input', read);
   read();
-  figure.append(node('figcaption', title), svg, axisNote, control, readout, legend);
+  figure.append(node('figcaption', title), graph, axisNote, control, readout, legend);
   container.append(figure);
 }

@@ -127,6 +127,7 @@ button:disabled, input:disabled, select:disabled {
 .button-row button { flex: 1; }
 #cancel-session { flex: 0 0 auto; width: auto; }
 .error { padding: 12px; border: 1px solid #d14159; border-radius: 8px; background: #fbe4e7; color: #7d1428; font-weight: 600; }
+.notice { padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--family-soft); }
 details { margin: 8px 0; }
 summary { border-radius: 4px; }
 .inline-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(96px, 132px); gap: 8px; align-items: center; margin-top: 8px; }
@@ -262,7 +263,16 @@ summary { border-radius: 4px; }
 .elo-chart-controls > label { display: grid; gap: 4px; }
 .elo-chart-picker { align-self: end; }
 .elo-history-figure { margin: 12px 0 18px; }
-.elo-line-svg .statistics-axis-label { font-size: 15px; }
+.elo-plot { position: relative; }
+.elo-axis-label { position: absolute; color: var(--muted); font-size: .75rem; white-space: nowrap; pointer-events: none; transform: translateY(-50%); }
+.elo-axis-label.end { transform: translate(-100%, -50%); }
+.elo-axis-label.middle { transform: translate(-50%, -50%); }
+.elo-chart-controls > * { min-width: 0; max-width: 100%; }
+.elo-chart-picker .statistics-player-options { position: static; width: 100%; min-width: 0; }
+.elo-chart-picker .statistics-player-option { white-space: normal; align-items: flex-start; }
+.elo-chart-picker .statistics-player-option input { flex: none; }
+.elo-chart-picker .statistics-player-option span, .elo-chart-legend > span { min-width: 0; overflow-wrap: anywhere; }
+.elo-chart-legend > span { max-width: 100%; white-space: normal; }
 .elo-chart-cursor { stroke: var(--muted); stroke-dasharray: 4 4; }
 .elo-chart-scrubber { display: grid; gap: 4px; margin-top: 10px; }
 .elo-chart-scrubber input { width: 100%; }
@@ -420,7 +430,11 @@ summary { border-radius: 4px; }
 .cloud-panel li, .pending-change { margin-block: .45rem; }
 .cloud-panel li button, .pending-change button { margin: .2rem; }
 .cloud-players { margin-block: .75rem; }
-.cloud-player-row { display: flex; align-items: center; gap: .4rem; margin-bottom: .35rem; }
-.cloud-player-row input, .cloud-player-row select { flex: 1; min-width: 0; }
-.cloud-player-row:has(.shared-seat-picker) { align-items: start; flex-wrap: wrap; padding-bottom: .35rem; }
-.cloud-player-row .shared-seat-picker { flex: 2 1 17rem; min-width: 0; }
+.cloud-player-row { display: flex; align-items: start; gap: .4rem; margin-bottom: .55rem; }
+.cloud-player-type { flex: 1; min-width: 0; }
+.cloud-player-row > :is(.cloud-player-name, .shared-seat-picker) { flex: 2; min-width: 0; }
+.cloud-player-remove { flex: 0 0 44px; margin: 0; width: 44px; height: 44px; padding: 0; font-size: 1.35rem; line-height: 1; }
+@media (max-width: 600px) {
+  .cloud-player-row { flex-wrap: wrap; }
+  .cloud-player-row > :is(.cloud-player-name, .shared-seat-picker) { order: 1; flex: 0 0 100%; }
+}

@@ -1,9 +1,20 @@
+import { isSessionDate } from './utils/dates.js';
+
 export const SUPPORTED_LOCALES = Object.freeze(['en', 'nl']);
 export const LOCALE_STORAGE_KEY = 'scoresheets-locale';
 
 const messages = {
   en: {
     'app.title': 'Scoresheets Web',
+    'common.unknownDate': 'Unknown date',
+    'cloud.removePlayerNumber': 'Remove player {number}',
+    'cloud.copyChecking': 'Checking sessions before copying…',
+    'cloud.copyEntryLimit': 'A group session can contain at most 100 rounds or races.',
+    'cloud.copyRosterLimit': 'A group session can contain at most 30 seats.',
+    'cloud.copyCategoryLimit': 'A group session can contain at most 12 score categories.',
+    'cloud.copyRecover': 'Link account and replace code',
+    'cloud.copyRecoverNotice': 'An account for {name} exists in this group. If it is the one you just tried to create, link it and issue a replacement code.',
+    'cloud.copyRecoverConfirm': 'Link {name} ({username}) and replace their login code? This signs them out everywhere.',
     'language.label': 'Language',
     'language.switchTo': 'Switch to Dutch',
     'nav.label': 'Main views',
@@ -220,7 +231,7 @@ const messages = {
     'cloud.copyDestination': "Destination group",
     'cloud.chooseGroup': "Choose a group",
     'cloud.copyPlayer': "Link player {name}",
-    'cloud.copySharedHint': "Check the two group members for this seat, or keep the original label as a guest.",
+    'cloud.copySharedHint': "If two players shared this seat, choose Shared seat and review the members.",
     'cloud.copyUsername': "Username for {name}",
     'cloud.copyCreateUser': "Create new user",
     'cloud.copyUnmatched': "Unmatched players",
@@ -294,6 +305,15 @@ const messages = {
     'errors.marioKartPlayersRequired': 'Select at least 2 valid racers.', 'errors.marioKartCcRequired': 'Choose a race speed.', 'errors.marioKartTrackInvalid': 'Choose a valid track.', 'errors.marioKartItemSetRequired': 'Choose an item set.', 'errors.marioKartPlacementRequired': 'Give every racer a unique place from 1 to 12.', 'errors.marioKartPlacementDuplicate': 'Each place can only be used once.', 'errors.marioKartItemsRequired': 'Choose at least one custom item.', 'errors.marioKartPointsInvalid': 'Race points do not match the placements.', 'errors.marioKartRaceRequired': 'Add at least one race before saving.', 'errors.marioKartRaceInvalid': 'One or more races are invalid.',
   },
   nl: {
+    'common.unknownDate': 'Onbekende datum',
+    'cloud.removePlayerNumber': 'Speler {number} verwijderen',
+    'cloud.copyChecking': 'Sessies controleren vóór het kopiëren…',
+    'cloud.copyEntryLimit': 'Een groepssessie mag maximaal 100 rondes of races bevatten.',
+    'cloud.copyRosterLimit': 'Een groepssessie mag maximaal 30 speelplekken bevatten.',
+    'cloud.copyCategoryLimit': 'Een groepssessie mag maximaal 12 scorecategorieën bevatten.',
+    'cloud.copyRecover': 'Account koppelen en code vervangen',
+    'cloud.copyRecoverNotice': 'Er bestaat een account voor {name} in deze groep. Als dit het account is dat je zojuist probeerde aan te maken, koppel het dan en geef een nieuwe code uit.',
+    'cloud.copyRecoverConfirm': '{name} ({username}) koppelen en de inlogcode vervangen? Het account wordt overal uitgelogd.',
     'app.title': 'Scorebladen',
     'language.label': 'Taal',
     'language.switchTo': 'Overschakelen naar Engels',
@@ -511,7 +531,7 @@ const messages = {
     'cloud.copyDestination': "Bestemmingsgroep",
     'cloud.chooseGroup': "Kies een groep",
     'cloud.copyPlayer': "Speler {name} koppelen",
-    'cloud.copySharedHint': "Controleer de twee groepsleden voor deze plek, of behoud de oorspronkelijke naam als gast.",
+    'cloud.copySharedHint': "Als twee spelers deze plek deelden, kies dan Gedeelde plek en controleer de groepsleden.",
     'cloud.copyUsername': "Gebruikersnaam voor {name}",
     'cloud.copyCreateUser': "Nieuwe gebruiker maken",
     'cloud.copyUnmatched': "Niet-gekoppelde spelers",
@@ -622,8 +642,9 @@ export function createTranslator(locale) {
   return {
     locale: normalized,
     t,
-    formatDate: (value) => new Intl.DateTimeFormat(normalized).format(new Date(value)),
-    formatDateTime: (value) => new Intl.DateTimeFormat(normalized, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)),
+    formatDate: (value) => isSessionDate(value) ? new Intl.DateTimeFormat(normalized).format(new Date(value)) : t('common.unknownDate'),
+    formatDateTime: (value) => isSessionDate(value)
+      ? new Intl.DateTimeFormat(normalized, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : t('common.unknownDate'),
   };
 }
 

@@ -77,7 +77,8 @@ export async function history(url, db, groupId) {
 }
 
 function normalizeParticipants(input) {
-  requireValue(Array.isArray(input) && input.length >= 2 && input.length <= 30, 'errors.playersMinimum');
+  requireValue(Array.isArray(input) && input.length >= 2, 'errors.playersMinimum');
+  requireValue(input.length <= 30, 'cloud.copyRosterLimit');
   const participants = input.map((part) => {
     const id = identifier(part?.id);
     const userId = part.userId == null ? null : identifier(part.userId);
@@ -116,7 +117,8 @@ function checkedScorecard(source, engine, participants, categories) {
   if (engine.id === 'round-sum' || engine.id === 'mario-kart-8') {
     const field = engine.id === 'round-sum' ? 'rounds' : 'races';
     const list = source[field];
-    requireValue(Array.isArray(list) && list.length <= 100);
+    requireValue(Array.isArray(list));
+    requireValue(list.length <= 100, 'cloud.copyEntryLimit');
     const ids = new Set();
     entries = { [field]: list.map((entry) => {
       const id = identifier(entry?.id);
@@ -186,7 +188,7 @@ function scoreEntries(input, participants, snapshot) {
   return result;
 }
 
-async function scoreImport(db, groupId, input) {
+async function scoreImport(db, groupId, input, prospective = new Set()) {
   string(input.gameId, 512);
   const builtinId = BUILTIN_GAMES.find(({ id }) => id === input.gameId)?.id ?? null;
   const gameNameAtPlay = string(input.gameNameAtPlay);
@@ -195,9 +197,10 @@ async function scoreImport(db, groupId, input) {
   const participants = normalizeParticipants(input.participants);
   const scoring = { engineId: input.scoring?.engineId, ranking: input.scoring?.ranking };
   const categories = input.scoreCategories ?? [];
-  requireValue(Array.isArray(categories) && categories.length <= 12 && categories.every(
+  requireValue(Array.isArray(categories) && categories.every(
     (name) => typeof name === 'string' && name.trim() && !['__proto__', 'constructor', 'prototype'].includes(name.trim()),
   ));
+  requireValue(categories.length <= 12, 'cloud.copyCategoryLimit');
   let metadata;
   try {
     validateScoring(scoring);
@@ -212,7 +215,11 @@ async function scoreImport(db, groupId, input) {
   }
   const scores = scoreEntries(entries, participants, snapshot);
   const customId = builtinId ? null : `history-${await digest(input.gameId)}`;
-  await validateLinks(db, groupId, participants, [], null);
+  if (prospective.size) {
+    const newSeats = participants.filter(({ userId }) => prospective.has(userId));
+    requireValue(newSeats.length === prospective.size);
+  }
+  await validateLinks(db, groupId, participants.filter(({ userId }) => !prospective.has(userId)), [], null);
   return {
     builtinId, customId, gameRevision: null, date: new Date(time).toISOString(),
     snapshot, ...scores, participants,
@@ -228,6 +235,21 @@ function importedMatchResult(id, existing) {
 async function importedId(sourceId) {
   string(sourceId, 512);
   return `import-${await digest(sourceId)}`;
+}
+
+export async function importPreflight(request, url, db, user, groupId) {
+  const input = await readJson(request);
+  identifier(input.operationId);
+  requireValue(input.type === 'import' && input.expectedRevision === 0);
+  const planned = url.searchParams.getAll('new-seat');
+  requireValue(planned.length <= 30);
+  requireValue(!planned.length || user.role === 'owner', 'cloud.ownerRequired', 403);
+  const prospective = new Set(planned.map(identifier));
+  const id = await importedId(input.match?.id);
+  const existing = await first(db, 'SELECT revision, deleted_at FROM game_sessions WHERE group_id = ? AND id = ?', groupId, id);
+  if (existing) return importedMatchResult(id, existing);
+  await scoreImport(db, groupId, input.match, prospective);
+  return json({ valid: true });
 }
 
 export async function importStatus(request, db, groupId) {

@@ -26,6 +26,8 @@ test('the PWA declares a manifest and versioned offline shell', async () => {
   assert.match(worker, /'\.\/src\/ui\/copy-session\.js'/);
   assert.match(worker, /'\.\/src\/scoring\/elo\.js'/);
   assert.match(worker, /'\.\/src\/ui\/elo-chart\.js'/);
+  assert.ok(worker.includes("'./src/utils/dates.js'"));
+  assert.ok(worker.includes("'./src/ui/round-scores.js'"));
   assert.ok(worker.indexOf("url.pathname.startsWith('/api/')") < worker.indexOf('event.respondWith'));
   assert.match(worker, /request\.mode === 'navigate'/);
   assert.match(worker, /caches\.delete/);

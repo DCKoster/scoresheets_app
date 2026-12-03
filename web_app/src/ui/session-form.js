@@ -1,5 +1,6 @@
 import { rankTotals } from '../scoring/engines.js';
 import { createId } from '../state/repositories.js';
+import { formatRoundScores } from './round-scores.js';
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -109,7 +110,7 @@ export function renderEngineEditor(panel, session, engine, reportError, i18n, ed
       rounds.replaceChildren(element('h3', i18n.t('session.rounds')));
       if (!session.entries.rounds.length) rounds.append(element('p', i18n.t('session.noRounds')));
       session.entries.rounds.forEach((round, index) => {
-        const scores = session.participants.map((p) => `${p.displayName} ${JSON.stringify(round.scores[p.id])}`).join(' | ');
+        const scores = formatRoundScores(session, round, i18n.locale);
         const row = element('div', undefined, 'round-row');
         row.append(element('span', i18n.t('session.round', { number: index + 1, scores })));
         const edit = element('button', i18n.t('session.editRound'), 'secondary round-edit'); edit.type = 'button';

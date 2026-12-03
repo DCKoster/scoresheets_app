@@ -52,6 +52,7 @@ export function playerPicker(container, { members, players, onChange, fixed = fa
     row.className = 'cloud-player-row';
     const select = document.createElement('select');
     const seatLabel = i18n.t('cloud.playerType', { number: index + 1 });
+    select.className = 'cloud-player-type';
     select.setAttribute('aria-label', seatLabel);
     const available = player.userId && !options.some(({ id }) => id === player.userId)
       ? [...options, { id: player.userId, name: player.displayName }]
@@ -86,6 +87,7 @@ export function playerPicker(container, { members, players, onChange, fixed = fa
       }, i18n));
     } else if (!player.userId) {
       const input = document.createElement('input');
+      input.className = 'cloud-player-name';
       input.type = 'text';
       input.maxLength = 100;
       input.setAttribute('aria-label', i18n.t('cloud.guestName'));
@@ -97,11 +99,18 @@ export function playerPicker(container, { members, players, onChange, fixed = fa
       });
       row.append(input);
     }
-    if (!fixed && players.length > 2) row.append(addButton(i18n.t('cloud.removePlayer'), () => {
-      players.splice(index, 1);
-      onChange();
-      draw();
-    }));
+    if (!fixed && players.length > 2) {
+      const remove = addButton('×', () => {
+        players.splice(index, 1);
+        onChange();
+        draw();
+        container.querySelectorAll('.cloud-player-type')[Math.min(index, players.length - 1)]?.focus();
+      });
+      remove.classList.add('cloud-player-remove');
+      remove.title = i18n.t('cloud.removePlayerNumber', { number: index + 1 });
+      remove.setAttribute('aria-label', remove.title);
+      row.append(remove);
+    }
     field.append(row);
   });
   if (!fixed && players.length < 30) field.append(addButton(i18n.t('cloud.addPlayer'), () => {

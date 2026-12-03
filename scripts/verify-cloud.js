@@ -179,6 +179,23 @@ const historical = {
   participants: [{ id: 'guest', displayName: 'Old guest' }, { id: 'player', displayName: 'Old player name', userId: alice.id }],
 };
 const copy = (match) => ({ type: 'import', operationId: randomUUID(), expectedRevision: 0, match });
+const preflight = (body, actor = alice, query = '', status = 200) =>
+  client(groupPath(groupA, `import-preflight${query}`), { method: 'POST', actor, body, status });
+assert.deepEqual((await preflight(copy(historical))).result, { valid: true });
+assert.deepEqual((await client(groupPath(groupA, 'import-status'), {
+  method: 'POST', actor: alice, body: { ids: [historical.id] },
+})).result.matches, [], 'Preflight writes no match');
+const plannedUserId = randomUUID();
+const plannedCopy = copy({ ...historical, participants: [{ ...historical.participants[0], userId: plannedUserId }, historical.participants[1]] });
+const plannedQuery = `?new-seat=${plannedUserId}`;
+await preflight(plannedCopy, alice, plannedQuery, 403);
+assert.deepEqual((await preflight(plannedCopy, owner, plannedQuery)).result, { valid: true });
+await submit(groupA, owner, plannedCopy, 422);
+const oversized = copy({
+  ...roundMatch, gameNameAtPlay: 'Take 5!', scoring: { engineId: 'round-sum', ranking: 'lowest' },
+  entries: { rounds: Array.from({ length: 101 }, (_, index) => ({ id: `round-${index}`, scores: { guest: 2, player: 3 } })) },
+});
+assert.equal((await preflight(oversized, alice, '', 400)).result.error, 'cloud.copyEntryLimit');
 const copiedRequest = copy(historical);
 const repeatedRequest = copy(historical);
 const [copied, repeated] = (await Promise.all([

@@ -118,7 +118,7 @@ const find = async (guest) => (await history()).sessions.find(({ participants })
 
 async function verifyElo() {
   const id = randomUUID();
-  const teamName = `Elo team ${id.slice(0, 8)}`;
+  const teamName = `Elo team ${id.slice(0, 8)} ${'LongRacerName'.repeat(7)} / ${'AnotherRacerName'.repeat(5)}`;
   const participants = [
     { id: 'alice', userId: accounts.alice.id, displayName: 'Alice' },
     { id: 'team', displayName: teamName, sharedSeat: [
@@ -155,6 +155,31 @@ async function verifyElo() {
   await legend.getByText('1,516.0', { exact: true }).waitFor();
   await chart.locator('.elo-chart-controls select').first().selectOption('true');
   await legend.getByText('1,469.5', { exact: true }).waitFor();
+  const viewport = page.viewportSize();
+  for (const locale of ['en', 'nl']) {
+    if (locale === 'nl') await page.locator('#language').click();
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await chart.locator('.elo-chart-picker summary').click();
+      const metrics = await chart.evaluate((el) => {
+        const outer = el.getBoundingClientRect();
+        const contained = (selector) => {
+          const box = el.querySelector(selector).getBoundingClientRect();
+          return box.width > 0 && box.right <= outer.right + 1;
+        };
+        return {
+          font: parseFloat(getComputedStyle(el.querySelector('.elo-axis-label')).fontSize),
+          picker: contained('.elo-chart-picker fieldset'),
+          name: contained('.elo-chart-picker label span'),
+          legend: contained('.elo-chart-legend > span'),
+        };
+      });
+      assert(metrics.font >= 12 && metrics.picker && metrics.name && metrics.legend, JSON.stringify({ width, locale, metrics }));
+      await chart.locator('.elo-chart-picker summary').click();
+    }
+  }
+  await page.locator('#language').click();
+  await page.setViewportSize(viewport);
   await chart.getByText('Compare racers (1)', { exact: true }).click();
   await chart.getByRole('checkbox', { name: teamName }).uncheck();
   await chart.getByText('Select racers to compare their Elo history.', { exact: true }).waitFor();
@@ -377,8 +402,9 @@ async function verifyBatchCopy() {
     await single.getByLabel('Destination group').selectOption(groupB.id);
     const pair = single.getByRole('combobox', { name: `Link player ${legacyLabel}`, exact: true });
     await pair.waitFor();
-    assert.equal(await pair.getByRole('option', { name: 'Shared seat', selected: true }).count(), 1);
-    assert.equal(await pair.getByRole('option', { name: 'Create new user' }).count(), 0);
+    assert.equal(await pair.getByRole('option', { name: 'Guest', selected: true }).count(), 1);
+    assert.equal(await pair.getByRole('option', { name: 'Create new user' }).count(), 1);
+    await pair.selectOption({ label: 'Shared seat' });
     assert.equal(await single.getByLabel(`${legacyLabel} — Shared member 1`).inputValue(), accounts.bob.id);
     assert.equal(await single.getByLabel(`${legacyLabel} — Shared member 2`).inputValue(), accounts.owner.id);
     await single.getByRole('button', { name: 'Copy to group' }).click();
@@ -387,6 +413,23 @@ async function verifyBatchCopy() {
     await legacyCard.getByText(`${legacyLabel}: 42`, { exact: false }).waitFor();
 
     await ownerPage.getByRole('button', { name: 'New Session' }).click();
+    for (const [width, gameId] of [[320, 'mario-kart-8'], [390, 'regenwormen']]) {
+      await ownerPage.setViewportSize({ width, height: 844 });
+      await ownerPage.locator('#game').selectOption(gameId);
+      await ownerPage.getByRole('combobox', { name: 'Player 1', exact: true }).selectOption(accounts.owner.id);
+      await ownerPage.getByLabel('Guest name').fill('Full guest name');
+      await ownerPage.getByRole('button', { name: 'Add player' }).click();
+      await ownerPage.getByRole('combobox', { name: 'Player 3', exact: true }).selectOption({ label: 'Shared seat' });
+      await ownerPage.getByLabel('Player 3 — Shared member 1').selectOption(accounts.bob.id);
+      const remove = ownerPage.getByRole('button', { name: 'Remove player 3' });
+      assert.equal(await remove.innerText(), '×');
+      assert.equal((await remove.boundingBox()).width, 44);
+      const guestWidth = (await ownerPage.getByLabel('Guest name').boundingBox()).width;
+      assert(guestWidth > 200 && guestWidth > (await remove.boundingBox()).width * 4);
+      await remove.click();
+      assert.equal(await ownerPage.getByRole('button', { name: /^Remove player/ }).count(), 0);
+      assert.equal(await ownerPage.getByLabel('Guest name').inputValue(), 'Full guest name');
+    }
     await ownerPage.locator('#game').selectOption('regenwormen');
     await ownerPage.getByRole('combobox', { name: 'Player 1', exact: true }).selectOption({ label: 'Shared seat' });
     await ownerPage.getByLabel('Player 1 — Shared member 1').selectOption(accounts.owner.id);
@@ -411,8 +454,135 @@ async function verifyBatchCopy() {
   }
 }
 
+async function verifyRegressionEdges() {
+  const browser = await chromium.launch();
+  try {
+    const local = await browser.newPage({ locale: 'en-GB', serviceWorkers: 'block' });
+    const marker = randomUUID().slice(0, 7);
+    const recovered = `Recovered ${marker}`;
+    const oversizedPlayer = `Oversized ${marker}`;
+    const source = {
+      id: randomUUID(), gameId: `review-${marker}`, gameNameAtPlay: `Category review ${marker}`,
+      createdAt: '2021-01-03T11:00:00.000Z', playMode: 'competitive',
+      scoreCategories: ['Stars', 'Tools'], categoryScoring: 'per-round',
+      scoring: { engineId: 'round-sum', ranking: 'lowest' },
+      participants: [{ id: 'a', displayName: recovered }, { id: 'b', displayName: 'Bob' }],
+      entries: { rounds: [{ id: 'r1', scores: { a: { Stars: 5, Tools: 3 }, b: { Stars: 3, Tools: 2 } } }] },
+      totals: { a: 8, b: 5 },
+    };
+    const long = {
+      ...source, id: randomUUID(), participants: [{ id: 'a', displayName: oversizedPlayer }, source.participants[1]],
+      entries: { rounds: Array.from({ length: 101 }, (_, index) => ({ ...source.entries.rounds[0], id: `round-${index}` })) },
+      totals: { a: 808, b: 505 },
+    };
+    const invalid = { ...source, id: randomUUID(), createdAt: '', participants: [{ id: 'a', displayName: 'Bad date' }, source.participants[1]] };
+    const backup = (sessions) => ({
+      name: 'review.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ schemaVersion: 1, sessions, customGames: [] })),
+    });
+    await local.goto(origin, { waitUntil: 'domcontentloaded' });
+    await signIn(owner, local);
+    await local.waitForFunction(() => Boolean(document.querySelector('#group-choice').value));
+    await local.locator('#group-choice').selectOption('');
+    await local.getByRole('button', { name: 'Session History' }).click();
+    const importButton = local.getByRole('button', { name: 'Import backup' });
+    const chooser = local.waitForEvent('filechooser');
+    await importButton.focus();
+    await local.keyboard.press('Enter');
+    await (await chooser).setFiles(backup([source, invalid]));
+    await local.locator('#app-error').getByText('This backup file is invalid. Nothing was imported.').waitFor();
+    assert.equal(await local.evaluate(() => localStorage.getItem('scoresheets-web-sessions-v2')), null);
+    await local.locator('#saved-list input[type=file]').setInputFiles(backup([source, long]));
+    await local.locator('#app-notice').getByText(/Imported 2 sessions/).waitFor();
+    await local.evaluate((bad) => {
+      const key = 'scoresheets-web-sessions-v2';
+      localStorage.setItem(key, JSON.stringify([bad, ...JSON.parse(localStorage.getItem(key))]));
+    }, invalid);
+    await local.reload({ waitUntil: 'domcontentloaded' });
+    await local.getByRole('button', { name: 'Session History' }).click();
+    const cards = local.locator('#saved-list .list-item');
+    await cards.filter({ hasText: 'Bad date' }).getByText('Unknown date').waitFor();
+    assert.equal(await cards.filter({ hasText: 'Bad date' }).getByRole('button', { name: 'Copy to group' }).count(), 0);
+    assert.equal(await cards.filter({ hasText: 'Bad date' }).getByRole('button', { name: 'Delete', exact: true }).count(), 1);
+    const valid = cards.filter({ hasText: recovered });
+    await valid.getByText('Round details', { exact: true }).click();
+    await valid.getByText(`${recovered} (Stars 5, Tools 3)`, { exact: false }).waitFor();
+    await valid.getByRole('button', { name: 'Edit session' }).click();
+    await local.locator('#entry-panel .round-row').getByText(`${recovered} (Stars 5, Tools 3)`, { exact: false }).waitFor();
+    await local.getByRole('button', { name: 'Cancel editing' }).click();
+    await local.getByRole('button', { name: 'Select sessions' }).click();
+    await local.getByRole('button', { name: 'Select all' }).click();
+    assert.equal(await cards.getByRole('checkbox', { checked: true }).count(), 2);
+    await local.getByRole('button', { name: 'Copy sessions' }).click();
+    const dialog = local.getByRole('dialog', { name: 'Copy sessions' });
+    await dialog.getByLabel('Destination group').selectOption(groupB.id);
+    await dialog.getByRole('button', { name: 'Create accounts for all' }).click();
+    let dropped = false;
+    await local.route(`**/api/groups/${groupB.id}/members`, async (route) => {
+      if (route.request().method() !== 'POST' || route.request().postDataJSON().name !== recovered || dropped) return route.continue();
+      assert.equal((await route.fetch()).status(), 201);
+      dropped = true;
+      await route.abort('failed');
+    });
+    const submit = dialog.getByRole('button', { name: 'Copy sessions' });
+    await submit.click();
+    await dialog.getByRole('status').getByText(/Could not create an account/).waitFor();
+    assert(dropped);
+    assert.equal(await dialog.locator('.copy-credentials:not(.hidden)').count(), 0);
+    await submit.click();
+    const recover = dialog.getByRole('button', { name: 'Link account and replace code' });
+    await recover.waitFor();
+    local.once('dialog', (confirmation) => confirmation.dismiss());
+    await recover.click();
+    assert.equal(await dialog.locator('.copy-credentials:not(.hidden)').count(), 0);
+    local.once('dialog', (confirmation) => confirmation.accept());
+    await recover.click();
+    await dialog.getByRole('status').getByText(/Copied 1.*Still to copy 1/).waitFor();
+    await dialog.getByText('A group session can contain at most 100 rounds or races.', { exact: false }).waitFor();
+    assert.match(await dialog.getByRole('textbox', { name: recovered, exact: true }).inputValue(), / · [0-9a-f]{32}$/);
+    const roster = await request(`/api/groups/${groupB.id}/data`, accounts.owner);
+    assert.equal(roster.members.filter(({ name }) => name === recovered).length, 1);
+    assert.equal(roster.members.filter(({ name }) => name === oversizedPlayer).length, 0);
+    const statuses = await request(`/api/groups/${groupB.id}/import-status`, accounts.owner, {
+      method: 'POST', body: { ids: [source.id, long.id] },
+    });
+    assert.deepEqual(statuses.matches, [{ id: source.id, status: 'already' }]);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function verifyShellUpgrade() {
+  const browser = await chromium.launch();
+  try {
+    const shell = await browser.newContext({ locale: 'en-GB' });
+    const local = await shell.newPage();
+    await local.goto(origin + '/icons/icon.svg');
+    await local.evaluate(async () => {
+      const old = await caches.open('scoresheets-shell-v30');
+      await old.put('/', new Response('<title>Previous shell</title>', { headers: { 'Content-Type': 'text/html' } }));
+    });
+    await local.goto(origin);
+    await local.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    const cached = await local.evaluate(async () => ({
+      legacy: (await caches.keys()).includes('scoresheets-shell-v30'),
+      dateHelper: Boolean(await caches.match('/src/utils/dates.js')),
+      roundFormatter: Boolean(await caches.match('/src/ui/round-scores.js')),
+    }));
+    assert.deepEqual(cached, { legacy: false, dateHelper: true, roundFormatter: true });
+    await shell.setOffline(true);
+    await local.reload({ waitUntil: 'domcontentloaded' });
+    await local.getByRole('button', { name: 'Session History' }).click();
+    await local.getByRole('button', { name: 'Import backup' }).waitFor();
+  } finally {
+    await browser.close();
+  }
+}
+
 try {
   await request(groupPath('members'), accounts.owner, { method: 'POST', body: { username: alice.username } });
+  await verifyShellUpgrade();
+  await verifyRegressionEdges();
   await verifyBatchCopy();
   await open();
   await signIn(alice);
