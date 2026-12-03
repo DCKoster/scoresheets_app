@@ -257,6 +257,17 @@ summary { border-radius: 4px; }
 .statistics-filter-panel { margin: 8px 0 18px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-alt); }
 .statistics-elo { margin-bottom: 18px; }
 .statistics-elo .statistics-table-scroll + .statistics-table-scroll { margin-top: 12px; }
+.elo-history { margin: 18px 0; }
+.elo-chart-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.elo-chart-controls > label { display: grid; gap: 4px; }
+.elo-chart-picker { align-self: end; }
+.elo-history-figure { margin: 12px 0 18px; }
+.elo-line-svg .statistics-axis-label { font-size: 15px; }
+.elo-chart-cursor { stroke: var(--muted); stroke-dasharray: 4 4; }
+.elo-chart-scrubber { display: grid; gap: 4px; margin-top: 10px; }
+.elo-chart-scrubber input { width: 100%; }
+.elo-chart-readout { margin: 6px 0 0; font-size: .9rem; }
+.elo-chart-legend strong { margin-inline-start: .45em; font-variant-numeric: tabular-nums; }
 .statistics-global-filters { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(150px, 1fr) minmax(170px, 1fr) auto; align-items: end; gap: 10px; }
 .statistics-global-filters > label { margin: 0; }
 .statistics-player-filter { position: relative; margin: 0; }

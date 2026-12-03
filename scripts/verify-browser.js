@@ -146,6 +146,23 @@ async function verifyElo() {
   await solo.getByText('1,530.5', { exact: true }).waitFor();
   await shared.getByText('1,469.5', { exact: true }).waitFor();
   assert.deepEqual(await solo.getByRole('cell').allTextContents(), ['Alice', '1,530.5', '2', 'Provisional']);
+  const chart = page.locator('.elo-history');
+  const scrubber = chart.getByRole('slider');
+  const legend = chart.locator('.elo-chart-legend');
+  await chart.getByRole('img', { name: 'Elo over time' }).waitFor();
+  await legend.getByText('1,530.5', { exact: true }).waitFor();
+  await scrubber.press('Home');
+  await legend.getByText('1,516.0', { exact: true }).waitFor();
+  await chart.locator('.elo-chart-controls select').first().selectOption('true');
+  await legend.getByText('1,469.5', { exact: true }).waitFor();
+  await chart.getByText('Compare racers (1)', { exact: true }).click();
+  await chart.getByRole('checkbox', { name: teamName }).uncheck();
+  await chart.getByText('Select racers to compare their Elo history.', { exact: true }).waitFor();
+  await chart.getByRole('checkbox', { name: teamName }).check();
+  await chart.getByText('Compare racers (1)', { exact: true }).click();
+  await chart.locator('.elo-chart-controls select').first().selectOption('false');
+  await chart.locator('.elo-chart-controls select').nth(1).selectOption('50');
+  await legend.getByText('1,530.5', { exact: true }).waitFor();
   await page.locator('.statistics-filter-panel select').selectOption('30');
   await solo.getByText('1,530.5', { exact: true }).waitFor();
 
@@ -169,10 +186,12 @@ async function verifyElo() {
   assert.equal(await card.locator('.history-elo-change').count(), 0, 'Pending session edits have no Elo annotations');
   await page.getByRole('button', { name: 'Statistics', exact: true }).click();
   await solo.getByText('1,530.5', { exact: true }).waitFor();
+  await legend.getByText('1,530.5', { exact: true }).waitFor();
 
   await context.setOffline(false);
   await countPending(0);
   await solo.getByText('1,501.5', { exact: true }).waitFor();
+  await legend.getByText('1,501.5', { exact: true }).waitFor();
   await shared.getByText('1,498.5', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Session History' }).click();
   await card.getByText('Round details', { exact: true }).click();

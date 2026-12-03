@@ -1,6 +1,7 @@
 import { groupPlayerKey } from '../utils/seats.js';
 import { getGameName } from '../data/games.js';
 import { MARIO_KART_CC_OPTIONS, MARIO_KART_ITEMS, MARIO_KART_ITEM_PRESETS, itemPresetName } from '../data/mario-kart.js';
+import { renderEloChart } from './elo-chart.js';
 
 /**
  * Participant ids belong to one saved session only. A normalized display name
@@ -809,15 +810,16 @@ function localDayBoundary(value, end = false) {
   if (!value) return null; const [year, month, day] = value.split('-').map(Number); const date = new Date(year, month - 1, day, end ? 23 : 0, end ? 59 : 0, end ? 59 : 0, end ? 999 : 0); return date.getTime();
 }
 
-function renderEloStandings(container, standings, i18n) {
+function renderEloStandings(container, elo, i18n, chartState) {
   const section = node('section', '', 'statistics-elo');
   section.setAttribute('aria-labelledby', 'statistics-elo-title');
   const heading = node('h3', i18n.t('elo.title'));
   heading.id = 'statistics-elo-title';
   section.append(heading, node('p', i18n.t('elo.description')));
+  renderEloChart(section, elo, i18n, chartState);
   const rating = new Intl.NumberFormat(i18n.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   for (const [shared, label, empty] of [[false, 'elo.solo', 'elo.noSolo'], [true, 'elo.shared', 'elo.noShared']]) {
-    const rows = standings.filter((entry) => entry.shared === shared);
+    const rows = elo.standings.filter((entry) => entry.shared === shared);
     if (rows.length) {
       renderSortableTable(section, [
         { key: 'displayName', type: 'text', label: i18n.t('statistics.player') },
@@ -833,9 +835,9 @@ function renderEloStandings(container, standings, i18n) {
 }
 
 /** Render the Statistics tab using the already-loaded session history. */
-export function renderStatistics(container, sessions, games, i18n, eloStandings) {
+export function renderStatistics(container, sessions, games, i18n, elo, chartState = {}) {
   container.replaceChildren();
-  if (eloStandings) renderEloStandings(container, eloStandings, i18n);
+  if (elo) renderEloStandings(container, elo, i18n, chartState);
   const playerNames = [...new Map(sessions.flatMap((session) => (session.participants ?? []).map((participant) => [groupPlayerKey(participant), String(participant.displayName).trim()]))).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const filters = { playerKeys: [], sharedOnly: false, from: null, to: null };
   const controls = node('section', '', 'statistics-filter-panel'); controls.setAttribute('aria-label', i18n.t('statistics.filters'));

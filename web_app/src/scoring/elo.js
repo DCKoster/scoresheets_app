@@ -31,6 +31,7 @@ export function replayMarioKartElo(sessions) {
   const ratingByKey = new Map();
   const standings = new Map();
   const bySession = new Map();
+  const timeline = [];
   const ordered = sessions.filter((session) => session.gameId === 'mario-kart-8'
     && session.scoring?.engineId === 'mario-kart-8' && !session.pending && !session.syncError)
     .sort((a, b) => compareText(a.createdAt, b.createdAt) || compareText(a.id, b.id));
@@ -52,6 +53,7 @@ export function replayMarioKartElo(sessions) {
       const changes = rateEloResult(entries, ratingByKey);
       if (!changes.length) continue;
       byRace.set(race.id, changes);
+      timeline.push({ playedAt: session.createdAt, changes });
       for (const entry of changes) {
         const { key, displayName, shared, before, after } = entry;
         const ratedRaces = (standings.get(key)?.ratedRaces ?? 0) + 1;
@@ -63,5 +65,24 @@ export function replayMarioKartElo(sessions) {
     }
     if (byRace.size) bySession.set(session.id, { byRace, net: [...netByKey.values()] });
   }
-  return { standings: [...standings.values()], bySession };
+  return { standings: [...standings.values()], bySession, timeline };
+}
+
+/** Points after rated races, with the last known rating carried into a clipped window. */
+export function eloChartSeries(timeline, keys, start = 0) {
+  const series = new Map(keys.map((key) => [key, []]));
+  const prior = new Map();
+  timeline.forEach(({ changes }, index) => {
+    for (const { key, after } of changes) {
+      if (!series.has(key)) continue;
+      const point = { index, rating: after };
+      if (index < start) prior.set(key, point);
+      else series.get(key).push(point);
+    }
+  });
+  for (const [key, point] of prior) {
+    const points = series.get(key);
+    if (points[0]?.index !== start) points.unshift({ ...point, index: start });
+  }
+  return series;
 }

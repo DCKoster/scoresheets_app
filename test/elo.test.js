@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rateEloResult, replayMarioKartElo } from '../web_app/src/scoring/elo.js';
+import { eloChartSeries, rateEloResult, replayMarioKartElo } from '../web_app/src/scoring/elo.js';
 
 const member = (id, userId = id) => ({ id, userId, displayName: id });
 const pair = (first, second) => ({
@@ -104,4 +104,23 @@ test('recomputes downstream changes after backdated imports, corrections, and de
   assert.deepEqual(replayMarioKartElo([sameDate, latest]), replayMarioKartElo([latest, sameDate]));
   assert.deepEqual(replayMarioKartElo([latest]), before);
   assert.equal(replayMarioKartElo([imported]).bySession.has('z'), false);
+});
+
+test('Elo charts carry earlier ratings into a recent window without rating newcomers early', () => {
+  const participants = ['a', 'b', 'c', 'd'].map((id) => member(id));
+  const earlier = session('s1', [race('r', 'a', 'b')], participants, '01');
+  const later = session('s2', [race('unrated', 'd', 'guest'), race('r', 'c', 'b'), race('after', 'c', 'a')],
+    [...participants, member('guest', null)], '02');
+  const { timeline, standings } = replayMarioKartElo([later, earlier]);
+  assert.deepEqual(timeline.map(({ playedAt }) => playedAt), [earlier.createdAt, later.createdAt, later.createdAt]);
+  const keys = ['member:a', 'member:b', 'member:c', 'member:d'];
+  const all = eloChartSeries(timeline, keys);
+  const recent = eloChartSeries(timeline, keys, 1);
+  assert.deepEqual(all.get('member:a').map(({ index }) => index), [0, 2]);
+  assert.deepEqual(recent.get('member:a')[0], { index: 1, rating: 1516 });
+  assert.deepEqual(recent.get('member:b'), all.get('member:b').slice(1));
+  assert.deepEqual(recent.get('member:c'), all.get('member:c'));
+  assert.equal(all.get('member:c')[0].index, 1, 'No rating before the first rated race');
+  assert.deepEqual(recent.get('member:d'), []);
+  for (const { key, rating } of standings) assert.equal(recent.get(key).at(-1).rating, rating);
 });

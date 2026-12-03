@@ -42,6 +42,7 @@ let editingGameRevision;
 let savingSession = false;
 const state = { activeSession: null, activeEditorState: { draft: {}, editingRoundId: null }, editingSessionId: null, games: [], sessions: [], historyGrouped: false, gameFilters: { query: '' }, draftScoreCategories: [], competitiveEntryMode: null };
 let elo = null;
+let eloChartState = {};
 const copySelection = { active: false, ids: new Set() };
 const browserLanguages = navigator.languages?.length ? navigator.languages : [navigator.language];
 let i18n = createTranslator(resolveLocale(localStorage, browserLanguages));
@@ -136,7 +137,7 @@ function renderDynamic(renderEditor = false) {
     state.historyGrouped = grouped;
     renderDynamic();
   });
-  renderStatistics(dom.statistics, state.sessions, state.games, i18n, elo?.standings);
+  renderStatistics(dom.statistics, state.sessions, state.games, i18n, elo, eloChartState);
   renderGameManager(dom.gamesList, state.games, canManageGames ? {
     duplicate: async (id) => run(async () => {
       const copyName = (name, number) => i18n.t(number === 1 ? 'games.copy' : 'games.copyNumber', { name, number });
@@ -395,6 +396,7 @@ const groups = installGroups({
       state.sessions = [];
       state.games = [];
       elo = null;
+      eloChartState = {};
       dom.playersInput.value = '';
       newGroupPlayers = [blankPlayer(), blankPlayer()];
       gameRepository = group.repository ? new GroupGameRepository(group.repository) : localGames;
