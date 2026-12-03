@@ -236,8 +236,13 @@ summary { border-radius: 4px; }
 .history-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .history-delete, .history-edit, .history-export-session { flex: 0 0 auto; width: 38px; height: 38px; min-height: 38px; margin: 0; padding: 4px; font-size: 1rem; }
 .history-copy { width: auto; min-height: 38px; margin: 0; padding: 4px 8px; }
-.session-copy-dialog { width: min(28rem, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 20px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--card); color: var(--text); }
-.session-copy-dialog::backdrop { background: rgb(24 33 30 / 48%); }
+.session-copy-dialog, .sign-in-dialog { width: min(28rem, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 20px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--card); color: var(--text); }
+.session-copy-dialog::backdrop, .sign-in-dialog::backdrop { background: rgb(24 33 30 / 48%); }
+.sign-in-dialog { width: min(22rem, calc(100% - 32px)); box-shadow: var(--shadow); }
+.sign-in-dialog h2 { margin-bottom: 12px; }
+#group-login-error:empty { margin: 0; padding: 0; border: 0; }
+.sign-in-actions { display: flex; gap: 8px; }
+.sign-in-actions button { flex: 1; width: auto; }
 .session-copy-dialog [role="status"]:empty { display: none; }
 .session-copy-dialog fieldset label { margin-bottom: 8px; }
 .copy-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
@@ -422,6 +427,11 @@ summary { border-radius: 4px; }
 }
 
 .cloud-panel { margin-block: 1rem; }
+.group-toggle:not(.hidden) { display: inline-flex; align-items: center; gap: .45rem; max-width: min(12rem, 36vw); }
+#group-toggle-selection { overflow: hidden; text-overflow: ellipsis; }
+.group-toggle-chevron { flex: 0 0 .45rem; height: .45rem; border-inline-end: 2px solid; border-block-end: 2px solid; transform: translateY(-20%) rotate(45deg); }
+.group-toggle[aria-expanded=true] .group-toggle-chevron { transform: translateY(20%) rotate(225deg); }
+.cloud-panel:not(.card) [role=status] { margin: 0; color: var(--muted); font-size: .9rem; }
 .cloud-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .cloud-controls select { width: auto; max-width: 100%; }
 .cloud-panel form { max-width: 28rem; margin-top: 1rem; }

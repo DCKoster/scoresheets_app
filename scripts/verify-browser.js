@@ -56,7 +56,37 @@ async function signIn(identity, targetPage = page) {
   await form.getByRole('button', { name: 'Sign in' }).click();
   const response = await reply;
   assert.equal(response.status(), 200, 'Browser username and login code accepted');
-  await targetPage.waitForFunction(() => document.querySelector('#group-login').classList.contains('hidden'));
+  await form.waitFor({ state: 'hidden' });
+}
+
+async function verifyCompactLogin() {
+  const trigger = page.locator('#group-show-login');
+  const dialog = page.getByRole('dialog', { name: 'Sign in' });
+  const tabs = page.locator('.tabs');
+  const originalViewport = page.viewportSize();
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    const before = await tabs.boundingBox();
+    await trigger.click();
+    await dialog.waitFor();
+    const box = await dialog.boundingBox();
+    assert(box.width <= Math.min(352, width - 32), 'Sign-in dialog is compact with room at the sides');
+    assert.equal((await tabs.boundingBox()).y, before.y, 'Opening sign-in does not move the tabs');
+    assert.equal(await page.locator('#group-panel').isVisible(), false);
+    assert(await dialog.getByLabel('Username').evaluate((input) => input === document.activeElement));
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert(await trigger.evaluate((button) => button === document.activeElement));
+  }
+  await page.setViewportSize(originalViewport);
+  await trigger.click();
+  await dialog.getByLabel('Username').fill('bad-login');
+  await dialog.getByLabel('Login code').fill('invalid');
+  await page.route('**/api/auth/sign-in', (route) => route.fulfill({ status: 401, json: { error: 'cloud.invalidLogin' } }), { times: 1 });
+  await dialog.getByRole('button', { name: 'Sign in' }).click();
+  await dialog.getByRole('alert').getByText('Incorrect username or login code.').waitFor();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.waitFor({ state: 'hidden' });
 }
 
 async function selectGroup() {
@@ -64,6 +94,27 @@ async function selectGroup() {
   await control.selectOption(groupA.id);
   await page.getByRole('button', { name: 'New Session' }).click();
   await page.locator('#group-players').waitFor({ state: 'visible' });
+}
+
+async function verifyGroupPanelDisclosure() {
+  const toggle = page.locator('#group-toggle');
+  const panel = page.locator('#group-panel');
+  const controls = page.locator('#group-account-controls');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  await toggle.press('Enter');
+  await panel.waitFor({ state: 'hidden' });
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  await toggle.getByText(groupA.name, { exact: true }).waitFor();
+  assert.equal(await page.locator('#group-players').isVisible(), true);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await toggle.getByText(groupA.name, { exact: true }).waitFor();
+  assert.equal(await panel.isVisible(), false, 'Reload keeps the group panel collapsed');
+
+  await toggle.click();
+  await controls.waitFor({ state: 'visible' });
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(await page.locator('#group-choice').inputValue(), groupA.id);
 }
 
 async function record(guest, gameId = game.id) {
@@ -585,13 +636,20 @@ try {
   await verifyRegressionEdges();
   await verifyBatchCopy();
   await open();
+  assert.equal(await page.locator('#group-toggle').isVisible(), false);
+  await verifyCompactLogin();
   await signIn(alice);
   await verifyCopy();
   await selectGroup();
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await verifyGroupPanelDisclosure();
   await verifyElo();
   const guest = `Offline ${randomUUID().slice(0, 7)}`;
   await context.setOffline(true);
+  await page.locator('#group-toggle').click();
+  await status('Offline. Saved group changes');
+  await page.locator('#group-account-controls').waitFor({ state: 'hidden' });
+  await page.locator('#group-toggle').click();
   await record(guest);
   await countPending(1);
   await context.close();
@@ -673,6 +731,7 @@ try {
   await writeFile(fixtureFile, JSON.stringify(fixture), { mode: 0o600 });
   await context.setOffline(false);
   await status('Sign in again to sync');
+  assert.equal(await page.locator('#group-login-dialog').isVisible(), false, 'Session expiry leaves cached scoresheets usable');
   await countPending(1);
   const pending = (await cachedGroup()).operations[0];
   const rejected = await fetch(origin + groupPath('sync'), {
@@ -705,6 +764,7 @@ try {
   await context.setOffline(true);
   await page.locator('#group-sign-out').click();
   await page.locator('#group-sign-out').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#group-toggle').isVisible(), false);
   await page.waitForFunction(() => Boolean(localStorage.getItem('scoresheets-sign-out')));
   await context.close();
   await open(true);

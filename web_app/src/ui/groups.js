@@ -1,6 +1,8 @@
 import { api, finishSignOut, GroupRepository, pendingGroups, purgeSnapshots, readBrowser, signOut, signingOut, writeBrowser } from '../state/cloud.js';
 import { createId } from '../state/repositories.js';
 
+const GROUP_PANEL_COLLAPSED_KEY = 'scoresheets-group-panel-collapsed';
+
 function element(tag, text) {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
@@ -18,9 +20,17 @@ function button(label, callback) {
 export function installGroups({ i18n, show, report, canSwitch }) {
   const byId = (id) => document.getElementById(id);
   const panel = byId('group-panel');
+  const controls = byId('group-account-controls');
+  const panelToggle = byId('group-toggle');
+  const toggleLabel = byId('group-toggle-label');
+  const toggleSelection = byId('group-toggle-selection');
   const choice = byId('group-choice');
+  const loginDialog = byId('group-login-dialog');
   const login = byId('group-login');
   const loginButton = byId('group-show-login');
+  const loginCancel = byId('group-cancel-login');
+  const loginSubmit = login.querySelector('button[type=submit]');
+  const loginError = byId('group-login-error');
   const credentials = byId('group-account');
   const owner = byId('group-admin');
   const status = byId('group-status');
@@ -36,7 +46,7 @@ export function installGroups({ i18n, show, report, canSwitch }) {
   let issue = '';
   let syncing = null;
   let switching = false;
-  let loginOpen = false;
+  let collapsed = localStorage.getItem(GROUP_PANEL_COLLAPSED_KEY) === 'true';
   const t = (key, data) => i18n().t(key, data);
 
   const handle = async (action) => {
@@ -61,6 +71,20 @@ export function installGroups({ i18n, show, report, canSwitch }) {
     draw();
   }
 
+  function drawPanel() {
+    const expanded = Boolean(account) && !collapsed;
+    const selection = collapsed && account ? groups.find(({ id }) => id === selected)?.name ?? t('cloud.local') : '';
+    panelToggle.classList.toggle('hidden', !account);
+    panelToggle.setAttribute('aria-expanded', String(expanded));
+    panelToggle.title = selection;
+    toggleLabel.classList.toggle('visually-hidden', Boolean(selection));
+    toggleSelection.textContent = selection;
+    toggleSelection.classList.toggle('hidden', !selection);
+    controls.classList.toggle('hidden', !expanded);
+    panel.classList.toggle('card', expanded);
+    panel.classList.toggle('hidden', !expanded && !status.textContent);
+  }
+
   function draw() {
     const online = connection === 'online';
     const ownerActive = account?.role === 'owner' && online;
@@ -69,7 +93,7 @@ export function installGroups({ i18n, show, report, canSwitch }) {
     byId('group-admin-toggle').classList.toggle('hidden', !ownerActive);
     byId('group-refresh').classList.toggle('hidden', !account || !online);
     byId('group-sign-out').classList.toggle('hidden', !account);
-    loginButton.classList.toggle('hidden', (Boolean(account) && connection !== 'expired') || loginOpen);
+    loginButton.classList.toggle('hidden', Boolean(account) && connection !== 'expired');
     credentials.textContent = account?.name ?? '';
     choice.classList.toggle('hidden', !account);
     byId('group-choice-label').classList.toggle('hidden', !account);
@@ -81,9 +105,8 @@ export function installGroups({ i18n, show, report, canSwitch }) {
       return option;
     }));
     choice.value = selected;
-    login.classList.toggle('hidden', !loginOpen);
     status.textContent = issue ? t(issue) : account && connection !== 'online' ? t(`cloud.${connection}`) : '';
-    panel.classList.toggle('hidden', !account && !loginOpen && !issue);
+    drawPanel();
     renderMembers();
     renderPending();
   }
@@ -235,7 +258,6 @@ export function installGroups({ i18n, show, report, canSwitch }) {
         if (account !== activeAccount || signingOut()) return;
         // Keep a cached group usable while its browser session is renewed.
         connection = error.status === 401 ? 'expired' : 'offline';
-        if (connection === 'expired') loginOpen = true;
         if (error.status && error.status !== 401) issue = error.message;
         else issue = '';
       } finally {
@@ -247,17 +269,23 @@ export function installGroups({ i18n, show, report, canSwitch }) {
     return syncing;
   }
 
+  panelToggle.addEventListener('click', () => {
+    collapsed = !collapsed;
+    localStorage.setItem(GROUP_PANEL_COLLAPSED_KEY, String(collapsed));
+    drawPanel();
+  });
   loginButton.addEventListener('click', () => {
-    loginOpen = true;
     login.elements.username.value = account?.username ?? '';
-    draw();
+    loginDialog.showModal();
     (account?.username ? login.elements.code : login.elements.username).focus();
   });
-  byId('group-cancel-login').addEventListener('click', () => {
-    loginOpen = false;
+  loginCancel.addEventListener('click', () => loginDialog.close());
+  loginDialog.addEventListener('cancel', (event) => {
+    if (loginSubmit.disabled) event.preventDefault();
+  });
+  loginDialog.addEventListener('close', () => {
     login.reset();
-    draw();
-    loginButton.focus();
+    loginError.textContent = '';
   });
   choice.addEventListener('change', () => handle(() => switchTo(choice.value)));
   byId('group-refresh').addEventListener('click', () => sync());
@@ -269,26 +297,31 @@ export function installGroups({ i18n, show, report, canSwitch }) {
   issued.addEventListener('focus', () => issued.select());
   byId('group-dismiss-code').addEventListener('click', () => showCode());
 
-  login.addEventListener('submit', (event) => {
+  login.addEventListener('submit', async (event) => {
     event.preventDefault();
-    void handle(async () => {
-      login.querySelector('button[type=submit]').disabled = true;
-      try {
-        await finishSignOut();
-        await syncing;
-        const body = Object.fromEntries(new FormData(login));
-        if (account?.username && body.username.trim().toLowerCase() !== account.username) throw new Error('cloud.switchAccount');
-        const signedIn = await api('auth/sign-in', { method: 'POST', body, accountId: account?.id });
-        account = signedIn.user;
-        login.reset();
-        showCode();
-        loginOpen = false;
-        await sync();
-        if (!selected && groups.length) await switchTo(groups[0].id);
-      } finally {
-        login.querySelector('button[type=submit]').disabled = false;
+    if (loginSubmit.disabled) return;
+    loginSubmit.disabled = loginCancel.disabled = true;
+    loginError.textContent = '';
+    try {
+      await finishSignOut();
+      await syncing;
+      const body = Object.fromEntries(new FormData(login));
+      if (account?.username && body.username.trim().toLowerCase() !== account.username) throw new Error('cloud.switchAccount');
+      const signedIn = await api('auth/sign-in', { method: 'POST', body, accountId: account?.id });
+      account = signedIn.user;
+      showCode();
+      await sync();
+      if (connection === 'expired') throw new Error('cloud.expired');
+      if (!selected && groups.length) await handle(() => switchTo(groups[0].id));
+      if (loginDialog.open) {
+        loginDialog.close();
+        panelToggle.focus();
       }
-    });
+    } catch (error) {
+      if (loginDialog.open) loginError.textContent = t(error.message);
+    } finally {
+      loginSubmit.disabled = loginCancel.disabled = false;
+    }
   });
 
   byId('group-sign-out').addEventListener('click', () => handle(async () => {
@@ -300,7 +333,6 @@ export function installGroups({ i18n, show, report, canSwitch }) {
     groups = [];
     selected = '';
     repository = null;
-    loginOpen = false;
     issue = '';
     showCode();
     switching = true;
@@ -353,7 +385,7 @@ export function installGroups({ i18n, show, report, canSwitch }) {
     groups = [];
     selected = '';
     repository = null;
-    loginOpen = false;
+    loginDialog.close();
     showCode();
     void handle(loadLocal);
   });
