@@ -2,7 +2,7 @@ import { groupPlayerKey } from '../utils/seats.js';
 
 const STARTING_RATING = 1500;
 const K = 32;
-const PROVISIONAL_RACES = 5;
+export const PROVISIONAL_RACES = 5;
 
 /** Rate one result. Entries have unique keys and a rank (lower is better). */
 export function rateEloResult(entries, ratingByKey) {

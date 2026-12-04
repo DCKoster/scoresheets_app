@@ -262,7 +262,10 @@ summary { border-radius: 4px; }
 .round-edit { flex: 0 0 auto; width: auto; margin: 0; padding: 6px 10px; }
 .statistics-filter-panel { margin: 8px 0 18px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-alt); }
 .statistics-elo { margin-bottom: 18px; }
-.statistics-elo .statistics-table-scroll + .statistics-table-scroll { margin-top: 12px; }
+.elo-disclosure > summary { min-height: 44px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card-alt); cursor: pointer; font-weight: 700; }
+.elo-disclosure > summary:hover { background: var(--family-soft); }
+.elo-merge { width: auto; margin: 0; }
+.elo-provisional-note { margin: 12px 0 0; color: var(--muted); font-size: .9rem; }
 .elo-history { margin: 18px 0; }
 .elo-chart-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .elo-chart-controls > label { display: grid; gap: 4px; }

@@ -194,12 +194,38 @@ async function verifyElo() {
   await page.getByRole('button', { name: 'Statistics', exact: true }).click();
   const solo = page.getByRole('table', { name: 'Solo players' }).getByRole('row').filter({ hasText: 'Alice' });
   const shared = page.getByRole('table', { name: 'Shared-seat teams' }).getByRole('row').filter({ hasText: teamName });
-  await solo.getByText('1,530.5', { exact: true }).waitFor();
-  await shared.getByText('1,469.5', { exact: true }).waitFor();
-  assert.deepEqual(await solo.getByRole('cell').allTextContents(), ['Alice', '1,530.5', '2', 'Provisional']);
+  await solo.getByText('1,530.5*', { exact: true }).waitFor();
+  await shared.getByText('1,469.5*', { exact: true }).waitFor();
+  assert.deepEqual(await solo.getByRole('cell').allTextContents(), ['Alice', '1,530.5*', '2']);
+  const eloSection = page.locator('.statistics-elo');
+  const note = eloSection.getByText('* Provisional rating. Fewer than 5 rated races.', { exact: true });
+  await note.waitFor();
+  assert.equal(await note.count(), 1);
+  assert.equal(await eloSection.locator(':scope > :last-child').getAttribute('class'), 'elo-provisional-note');
+  await page.locator('#elo-solo-title').press('Enter');
+  await solo.waitFor({ state: 'hidden' });
+  await shared.waitFor();
+  await page.locator('#elo-shared-title').click();
+  await shared.waitFor({ state: 'hidden' });
+  await eloSection.getByRole('button', { name: 'Merge lists' }).click();
+  const combined = eloSection.getByRole('table', { name: 'Combined rankings' });
+  assert.deepEqual(await combined.locator('tbody tr').allTextContents(), ['Alice1,530.5*2Solo', `${teamName}1,469.5*2Shared seat`]);
+  assert.equal(await note.count(), 1);
+  await page.locator('#elo-combined-title').click();
+  await combined.waitFor({ state: 'hidden' });
+  await note.waitFor();
+  await eloSection.getByRole('button', { name: 'Split lists' }).click();
+  assert.equal(await solo.isVisible(), false);
+  assert.equal(await shared.isVisible(), false);
+  await page.locator('#elo-solo-title').click();
+  await page.locator('#elo-shared-title').click();
   const chart = page.locator('.elo-history');
   const scrubber = chart.getByRole('slider');
   const legend = chart.locator('.elo-chart-legend');
+  await chart.locator(':scope > summary').click();
+  await scrubber.waitFor({ state: 'hidden' });
+  await solo.waitFor();
+  await chart.locator(':scope > summary').click();
   await chart.getByRole('img', { name: 'Elo over time' }).waitFor();
   await legend.getByText('1,530.5', { exact: true }).waitFor();
   await scrubber.press('Home');
@@ -240,7 +266,7 @@ async function verifyElo() {
   await chart.locator('.elo-chart-controls select').nth(1).selectOption('50');
   await legend.getByText('1,530.5', { exact: true }).waitFor();
   await page.locator('.statistics-filter-panel select').selectOption('30');
-  await solo.getByText('1,530.5', { exact: true }).waitFor();
+  await solo.getByText('1,530.5*', { exact: true }).waitFor();
 
   await page.getByRole('button', { name: 'Session History' }).click();
   const card = page.locator('#saved-list .list-item').filter({ hasText: teamName });
@@ -261,18 +287,55 @@ async function verifyElo() {
   await card.getByText('Pending sync', { exact: true }).waitFor();
   assert.equal(await card.locator('.history-elo-change').count(), 0, 'Pending session edits have no Elo annotations');
   await page.getByRole('button', { name: 'Statistics', exact: true }).click();
-  await solo.getByText('1,530.5', { exact: true }).waitFor();
+  await solo.getByText('1,530.5*', { exact: true }).waitFor();
   await legend.getByText('1,530.5', { exact: true }).waitFor();
 
   await context.setOffline(false);
   await countPending(0);
-  await solo.getByText('1,501.5', { exact: true }).waitFor();
+  await solo.getByText('1,501.5*', { exact: true }).waitFor();
   await legend.getByText('1,501.5', { exact: true }).waitFor();
-  await shared.getByText('1,498.5', { exact: true }).waitFor();
+  await shared.getByText('1,498.5*', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Session History' }).click();
   await card.getByText('Round details', { exact: true }).click();
   await card.getByText(/Session Elo change: Alice \+1\.5/).waitFor();
   await card.getByText(/Race Elo change: Alice -16\.0/).waitFor();
+}
+
+async function verifyUnlimitedEloSelection() {
+  const id = randomUUID();
+  const participants = [];
+  for (let index = 0; index < 6; index += 1) {
+    const name = `Chart racer ${index + 1}`;
+    const { userId } = await request(groupPath('members'), accounts.owner, {
+      method: 'POST', status: 201, body: { username: `chart-${id.slice(0, 8)}-${index}`, name },
+    });
+    participants.push({ id: `racer-${index}`, userId, displayName: name });
+  }
+  const participantIds = participants.map(({ id }) => id);
+  const placements = Object.fromEntries(participantIds.map((id, rank) => [id, rank + 1]));
+  const races = Array.from({ length: 5 }, () => ({ id: randomUUID(), track: 'Mario Kart Stadium', cc: '150cc', itemSet: 'normal', itemIds: [], participantIds, placements }));
+  await request(groupPath('sync'), accounts.owner, {
+    method: 'POST', body: {
+      id, type: 'save', operationId: randomUUID(), expectedRevision: 0,
+      match: { id, gameId: 'mario-kart-8', createdAt: '2021-01-03T12:00:00.000Z', participants, entries: { races } },
+    },
+  });
+  await page.locator('#group-refresh').click();
+  await page.getByRole('button', { name: 'Statistics', exact: true }).click();
+  const solo = page.getByRole('table', { name: 'Solo players' }).getByRole('row').filter({ hasText: 'Chart racer 1' });
+  await solo.waitFor();
+  const [, rating, count] = await solo.getByRole('cell').allTextContents();
+  assert.equal(count, '5');
+  assert(!rating.includes('*'), 'Established ratings do not have an asterisk');
+  const chart = page.locator('.elo-history');
+  await chart.locator('.elo-chart-picker summary').click();
+  const racers = chart.getByRole('checkbox');
+  assert.equal(await racers.count(), 7);
+  for (const racer of await racers.all()) await racer.check();
+  assert.equal(await chart.getByRole('checkbox', { checked: true }).count(), 7);
+  assert.equal(await chart.locator('.elo-chart-legend > span').count(), 7);
+  const colors = await chart.locator('.elo-plot path').evaluateAll((paths) => paths.map((path) => path.getAttribute('stroke')));
+  assert.equal(new Set(colors).size, 7, 'Every selected racer has a plotted series with its own color');
 }
 
 async function verifyCopy() {
@@ -644,6 +707,7 @@ try {
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   await verifyGroupPanelDisclosure();
   await verifyElo();
+  await verifyUnlimitedEloSelection();
   const guest = `Offline ${randomUUID().slice(0, 7)}`;
   await context.setOffline(true);
   await page.locator('#group-toggle').click();

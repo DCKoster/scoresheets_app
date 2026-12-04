@@ -1,6 +1,7 @@
 import { groupPlayerKey } from '../utils/seats.js';
 import { getGameName } from '../data/games.js';
 import { MARIO_KART_CC_OPTIONS, MARIO_KART_ITEMS, MARIO_KART_ITEM_PRESETS, itemPresetName } from '../data/mario-kart.js';
+import { PROVISIONAL_RACES } from '../scoring/elo.js';
 import { renderEloChart } from './elo-chart.js';
 
 /**
@@ -810,34 +811,61 @@ function localDayBoundary(value, end = false) {
   if (!value) return null; const [year, month, day] = value.split('-').map(Number); const date = new Date(year, month - 1, day, end ? 23 : 0, end ? 59 : 0, end ? 59 : 0, end ? 999 : 0); return date.getTime();
 }
 
-function renderEloStandings(container, elo, i18n, chartState) {
+function renderEloStandings(container, elo, i18n, state) {
   const section = node('section', '', 'statistics-elo');
   section.setAttribute('aria-labelledby', 'statistics-elo-title');
   const heading = node('h3', i18n.t('elo.title'));
   heading.id = 'statistics-elo-title';
   section.append(heading, node('p', i18n.t('elo.description')));
-  renderEloChart(section, elo, i18n, chartState);
+  renderEloChart(section, elo, i18n, state.chart ??= {});
   const rating = new Intl.NumberFormat(i18n.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  for (const [shared, label, empty] of [[false, 'elo.solo', 'elo.noSolo'], [true, 'elo.shared', 'elo.noShared']]) {
-    const rows = elo.standings.filter((entry) => entry.shared === shared);
+  const views = state.rankingsOpen ??= {};
+  const toggle = node('button', '', 'secondary elo-merge');
+  toggle.type = 'button';
+  toggle.setAttribute('aria-controls', 'elo-rankings');
+  const lists = node('div', '', 'elo-standings');
+  lists.id = 'elo-rankings';
+  const columns = [
+    { key: 'displayName', type: 'text', label: i18n.t('statistics.player') },
+    { key: 'rating', label: i18n.t('elo.rating'), render: (entry) => `${rating.format(entry.rating)}${entry.provisional ? '*' : ''}` },
+    { key: 'ratedRaces', label: i18n.t('elo.ratedRaces') },
+  ];
+  const type = { key: 'shared', type: 'text', label: i18n.t('elo.type'), render: ({ shared }) => i18n.t(shared ? 'elo.sharedEntry' : 'elo.soloEntry') };
+  const addList = (key, title, rows, empty) => {
+    const details = node('details', '', 'elo-disclosure');
+    details.open = views[key] ?? true;
+    details.addEventListener('toggle', () => { if (details.isConnected) views[key] = details.open; });
+    const summary = node('summary', i18n.t(title));
+    summary.id = `elo-${key}-title`;
+    details.append(summary);
     if (rows.length) {
-      renderSortableTable(section, [
-        { key: 'displayName', type: 'text', label: i18n.t('statistics.player') },
-        { key: 'rating', label: i18n.t('elo.rating'), render: (entry) => rating.format(entry.rating) },
-        { key: 'ratedRaces', label: i18n.t('elo.ratedRaces') },
-        { key: 'provisional', label: i18n.t('elo.status'), render: (entry) => i18n.t(entry.provisional ? 'elo.provisional' : 'elo.established') },
-      ], rows, i18n, { caption: i18n.t(label), defaultKey: 'rating' });
-    } else {
-      section.append(node('h4', i18n.t(label)), node('p', i18n.t(empty)));
+      const table = renderSortableTable(details, key === 'combined' ? [...columns, type] : columns, rows, i18n, { defaultKey: 'rating' });
+      table.setAttribute('aria-labelledby', summary.id);
+    } else details.append(node('p', i18n.t(empty)));
+    lists.append(details);
+  };
+  const renderLists = () => {
+    toggle.textContent = i18n.t(state.merged ? 'elo.split' : 'elo.merge');
+    lists.replaceChildren();
+    if (state.merged) addList('combined', 'elo.combined', elo.standings, 'elo.noRatings');
+    else {
+      addList('solo', 'elo.solo', elo.standings.filter((entry) => !entry.shared), 'elo.noSolo');
+      addList('shared', 'elo.shared', elo.standings.filter((entry) => entry.shared), 'elo.noShared');
     }
+  };
+  toggle.addEventListener('click', () => { state.merged = !state.merged; renderLists(); });
+  section.append(toggle, lists);
+  if (elo.standings.some(({ provisional }) => provisional)) {
+    section.append(node('p', i18n.t('elo.provisionalNote', { races: PROVISIONAL_RACES }), 'elo-provisional-note'));
   }
+  renderLists();
   container.append(section);
 }
 
 /** Render the Statistics tab using the already-loaded session history. */
-export function renderStatistics(container, sessions, games, i18n, elo, chartState = {}) {
+export function renderStatistics(container, sessions, games, i18n, elo, eloState = {}) {
   container.replaceChildren();
-  if (elo) renderEloStandings(container, elo, i18n, chartState);
+  if (elo) renderEloStandings(container, elo, i18n, eloState);
   const playerNames = [...new Map(sessions.flatMap((session) => (session.participants ?? []).map((participant) => [groupPlayerKey(participant), String(participant.displayName).trim()]))).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const filters = { playerKeys: [], sharedOnly: false, from: null, to: null };
   const controls = node('section', '', 'statistics-filter-panel'); controls.setAttribute('aria-label', i18n.t('statistics.filters'));

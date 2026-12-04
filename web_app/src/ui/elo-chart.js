@@ -1,6 +1,9 @@
 import { eloChartSeries } from '../scoring/elo.js';
 
-const LIMIT = 6;
+function racerColor(index) {
+  // Spread neighboring series around the color wheel, including beyond the first six.
+  return `hsl(${Math.round((215 + index * 137.508) % 360)} 68% ${index % 2 ? 38 : 34}%)`;
+}
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -30,7 +33,9 @@ function select(i18n, label, options, value) {
 
 export function renderEloChart(container, elo, i18n, state) {
   if (!elo.timeline.length) return;
-  const section = node('section', undefined, 'elo-history');
+  const section = node('details', undefined, 'elo-history elo-disclosure');
+  section.open = state.open ?? true;
+  section.addEventListener('toggle', () => { if (section.isConnected) state.open = section.open; });
   const controls = node('div', undefined, 'elo-chart-controls');
   const types = [[false, 'elo.solo'], [true, 'elo.shared']]
     .filter(([shared]) => elo.standings.some((entry) => entry.shared === shared));
@@ -45,39 +50,41 @@ export function renderEloChart(container, elo, i18n, state) {
   members.append(summary, choices);
   controls.append(members);
   const plot = node('div');
-  section.append(controls, plot);
+  section.append(node('summary', i18n.t('elo.chartTitle')), controls, plot);
   container.append(section);
 
   const draw = () => {
     const shared = state.shared = pool.input.value === 'true';
     const contestants = elo.standings.filter((entry) => entry.shared === shared)
-      .sort((a, b) => b.rating - a.rating || a.displayName.localeCompare(b.displayName));
+      .sort((a, b) => b.rating - a.rating || a.displayName.localeCompare(b.displayName))
+      .map((entry, index) => ({ ...entry, color: racerColor(index) }));
+    const available = new Set(contestants.map(({ key }) => key));
     const selection = new Set((selected.get(shared) ?? contestants.slice(0, 4).map(({ key }) => key))
-      .filter((key) => contestants.some((entry) => entry.key === key)));
-    selected.set(shared, [...selection]);
-    summary.textContent = i18n.t('elo.chartSelected', { count: selection.size });
-    choices.replaceChildren(node('legend', i18n.t('elo.chartChoose', { max: LIMIT })));
+      .filter((key) => available.has(key)));
+    const updatePlot = () => {
+      selected.set(shared, [...selection]);
+      summary.textContent = i18n.t('elo.chartSelected', { count: selection.size });
+      state.range = range.input.value;
+      const start = state.range === '50' ? Math.max(0, elo.timeline.length - 50) : 0;
+      plot.replaceChildren();
+      drawPlot(plot, elo.timeline, contestants.filter(({ key }) => selection.has(key)), start, i18n);
+    };
+    choices.replaceChildren(node('legend', i18n.t('elo.chartChoose')));
     for (const contestant of contestants) {
       const { key, displayName } = contestant;
       const label = node('label', undefined, 'statistics-player-option');
       const checkbox = node('input');
       checkbox.type = 'checkbox';
       checkbox.checked = selection.has(key);
-      checkbox.disabled = !checkbox.checked && selection.size >= LIMIT;
       checkbox.addEventListener('change', () => {
         if (checkbox.checked) selection.add(key); else selection.delete(key);
-        selected.set(shared, [...selection]);
-        draw();
-        [...choices.querySelectorAll('input')].find((item) => item.value === key)?.focus();
+        updatePlot();
       });
       checkbox.value = key;
       label.append(checkbox, node('span', displayName));
       choices.append(label);
     }
-    state.range = range.input.value;
-    const start = state.range === '50' ? Math.max(0, elo.timeline.length - 50) : 0;
-    plot.replaceChildren();
-    drawPlot(plot, elo.timeline, contestants.filter(({ key }) => selection.has(key)), start, i18n);
+    updatePlot();
   };
   pool.input.addEventListener('change', draw);
   range.input.addEventListener('change', draw);
@@ -129,13 +136,13 @@ function drawPlot(container, timeline, contestants, start, i18n) {
   const lastDay = date.format(new Date(timeline[last].playedAt));
   text(firstDay, firstDay === lastDay ? (left + width - right) / 2 : left, height - 17, firstDay === lastDay ? 'middle' : 'start');
   if (lastDay !== firstDay) text(lastDay, width - right, height - 17, 'end');
-  series.forEach(({ points }, index) => {
+  series.forEach(({ points, color }) => {
     if (!points.length) return;
     const [first, ...later] = points;
     const path = [`M ${x(first.index)} ${y(first.rating)}`];
     for (const point of later) path.push(`H ${x(point.index)} V ${y(point.rating)}`);
     path.push(`H ${x(last)}`);
-    svg.append(svgNode('path', { d: path.join(' '), class: `statistics-line statistics-line-${index}` }));
+    svg.append(svgNode('path', { d: path.join(' '), stroke: color, class: 'statistics-line' }));
   });
 
   const cursor = svgNode('line', { y1: top, y2: height - bottom, class: 'elo-chart-cursor' });
@@ -159,18 +166,18 @@ function drawPlot(container, timeline, contestants, start, i18n) {
     slider.setAttribute('aria-valuetext', label);
     markers.replaceChildren();
     legend.replaceChildren();
-    series.forEach(({ displayName, points }, color) => {
+    series.forEach(({ displayName, points, color }) => {
       const point = points.findLast((candidate) => candidate.index <= index);
       const value = point ? ratingText.format(point.rating) : i18n.t('elo.chartNotRated');
-      const style = `statistics-line-${color}`;
-      if (point) markers.append(svgNode('circle', { cx: x(index), cy: y(point.rating), r: 4, class: `statistics-point ${style}` }));
-      const entry = node('span', displayName, `statistics-legend-item ${style}`);
+      if (point) markers.append(svgNode('circle', { cx: x(index), cy: y(point.rating), r: 4, fill: color, class: 'statistics-point' }));
+      const entry = node('span', displayName, 'statistics-legend-item');
+      entry.style.color = color;
       entry.append(node('strong', value));
       legend.append(entry);
     });
   };
   slider.addEventListener('input', read);
   read();
-  figure.append(node('figcaption', title), graph, axisNote, control, readout, legend);
+  figure.append(graph, axisNote, control, readout, legend);
   container.append(figure);
 }
