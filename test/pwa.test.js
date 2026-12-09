@@ -33,7 +33,8 @@ test('the PWA declares a manifest and versioned offline shell', async () => {
   assert.match(worker, /caches\.delete/);
   assert.match(worker, /!response\.redirected/);
   assert.doesNotMatch(worker, /cache\.put\(request, response\.clone\(\)\)\);/);
-  assert.equal([...styles.matchAll(/\.mario-item-grid \{[^}]*grid-template-columns: repeat\(6,/g)].length, 1);
+  const itemGridColumns = [...styles.matchAll(/\.mario-item-grid \{[^}]*grid-template-columns: repeat\((\d+),/g)];
+  assert.deepEqual(itemGridColumns.map(([, columns]) => columns), ['6']);
   assert.equal([...styles.matchAll(/\.mario-placement-buttons \{[^}]*grid-template-columns: repeat\(12,/g)].length, 1);
   assert.match(marioKart, /element\('div', undefined, 'mario-placement-row'\)/);
   assert.doesNotMatch(html, /target-races/);

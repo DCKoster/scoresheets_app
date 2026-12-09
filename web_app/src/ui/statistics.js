@@ -1,7 +1,8 @@
 import { groupPlayerKey } from '../utils/seats.js';
 import { getGameName } from '../data/games.js';
-import { MARIO_KART_CC_OPTIONS, MARIO_KART_ITEMS, MARIO_KART_ITEM_PRESETS, itemPresetName } from '../data/mario-kart.js';
+import { MARIO_KART_CC_OPTIONS, MARIO_KART_ITEM_PRESETS, itemPresetName } from '../data/mario-kart.js';
 import { PROVISIONAL_RACES } from '../scoring/elo.js';
+import { createMarioItemGrid } from './mario-kart.js';
 import { renderEloChart } from './elo-chart.js';
 
 /**
@@ -379,6 +380,14 @@ export function calculateMarioKartStatistics(sessions = [], filters = {}) {
   }
   if (playerKeys.length) records = records.filter((record) => playerKeys.includes(record.playerKey));
   const players = finishMarioStats(records);
+  const recordsByCc = new Map();
+  for (const record of records) {
+    if (!recordsByCc.has(record.cc)) recordsByCc.set(record.cc, []);
+    recordsByCc.get(record.cc).push(record);
+  }
+  // Each CC counts a matching session once per player, using the original session winner.
+  const sessionWinRatesByCc = MARIO_KART_CC_OPTIONS.filter((cc) => recordsByCc.has(cc))
+    .map((cc) => ({ cc, players: new Map(finishMarioStats(recordsByCc.get(cc)).map((player) => [player.playerKey, player])) }));
   const conditions = new Map();
   records.forEach((record) => {
     const key = `${record.cc}|${record.itemSet}`; let condition = conditions.get(key);
@@ -387,7 +396,7 @@ export function calculateMarioKartStatistics(sessions = [], filters = {}) {
   });
   const raceCount = new Set(records.map((record) => record.raceKey)).size;
   const sessionCount = new Set(records.map((record) => record.sessionId)).size;
-  return { records, players, raceCount, sessionCount, conditions: [...conditions.values()].map((condition) => ({
+  return { records, players, raceCount, sessionCount, sessionWinRatesByCc, conditions: [...conditions.values()].map((condition) => ({
     ...condition, raceKeys: undefined, races: condition.raceKeys.size, winRate: condition.wins / condition.entries,
     averagePoints: condition.points / condition.entries, averagePlacement: condition.placement / condition.entries,
   })) };
@@ -401,7 +410,17 @@ function renderMarioKartDashboard(container, sessions, i18n, globalFilters = {})
     const all = element('option', i18n.t('statistics.all')); all.value = ''; select.append(all); selectOptions(select, values, labelFor); select.addEventListener('change', () => { filters[key] = select.value; render(); }); wrapper.append(select); controls.append(wrapper);
   };
   const selectOptions = (select, values, labelFor) => values.forEach((value) => { const option = element('option', labelFor(value)); option.value = value; select.append(option); });
-  addFilter(i18n.t('marioKart.cc'), MARIO_KART_CC_OPTIONS, 'cc', (value) => i18n.t(`marioKart.cc.${value}`)); addFilter(i18n.t('marioKart.itemSet'), Object.keys(MARIO_KART_ITEM_PRESETS), 'itemSet', itemPresetName); addFilter(i18n.t('statistics.item'), MARIO_KART_ITEMS, 'item');
+  addFilter(i18n.t('marioKart.cc'), MARIO_KART_CC_OPTIONS, 'cc', (value) => i18n.t(`marioKart.cc.${value}`)); addFilter(i18n.t('marioKart.itemSet'), Object.keys(MARIO_KART_ITEM_PRESETS), 'itemSet', itemPresetName);
+  const itemPicker = element('details', '', 'mario-stat-item-picker');
+  const itemLabel = i18n.t('statistics.item');
+  const itemSummary = element('summary', `${itemLabel} · ${i18n.t('statistics.all')}`);
+  const itemGrid = createMarioItemGrid([], ([item = '']) => {
+    filters.item = item;
+    itemSummary.textContent = `${itemLabel} · ${item || i18n.t('statistics.all')}`;
+    render();
+  }, { single: true });
+  itemPicker.append(itemSummary, itemGrid);
+  controls.append(itemPicker);
   const content = element('div'); container.append(controls, content);
   const render = () => {
     const statistics = calculateMarioKartStatistics(sessions, { ...globalFilters, ...filters }); content.replaceChildren();
@@ -413,8 +432,27 @@ function renderMarioKartDashboard(container, sessions, i18n, globalFilters = {})
       { key: 'sessionWinRate', label: i18n.t('statistics.sessionWinRate'), render: (player) => formatPercent(player.sessionWinRate, i18n.locale) },
       { key: 'averagePoints', label: i18n.t('statistics.averagePoints'), render: (player) => formatScore(player.averagePoints, i18n.locale) }, { key: 'averagePlacement', label: i18n.t('statistics.averagePlacement'), render: (player) => formatScore(player.averagePlacement, i18n.locale) }, { key: 'totalPoints', label: i18n.t('statistics.totalPoints') },
     ], statistics.players, i18n, { defaultKey: 'winRate' });
-    const chart = element('div', '', 'mario-win-chart'); content.append(element('h3', i18n.t('statistics.sessionWinRate')), chart);
-    const maxRate = Math.max(...statistics.players.map((player) => player.sessionWinRate), 0.01); statistics.players.forEach((player) => { const row = element('div', '', 'mario-chart-row'); row.append(element('span', player.displayName)); const bar = element('div', '', 'mario-chart-bar'); bar.style.width = `${(player.sessionWinRate / maxRate) * 100}%`; bar.title = i18n.t('statistics.sessionWinRateTooltip', { sessionWins: player.sessionWins, sessions: player.sessions, sessionWinRate: formatPercent(player.sessionWinRate, i18n.locale), raceWinRate: formatPercent(player.winRate, i18n.locale) }); bar.setAttribute('aria-label', bar.title); row.append(bar); chart.append(row); });
+    const byCc = statistics.sessionWinRatesByCc;
+    const labels = byCc.map(({ cc }) => i18n.t(`marioKart.cc.${cc}`));
+    const series = statistics.players.map(({ playerKey, displayName }) => {
+      const results = byCc.map(({ players }) => players.get(playerKey));
+      return {
+        name: displayName,
+        labels,
+        points: results.map((result) => result?.sessionWinRate ?? null),
+        pointDetails: results.map((result) => result && i18n.t('statistics.sessionWinRateTooltip', {
+          sessionWins: result.sessionWins,
+          sessions: result.sessions,
+          sessionWinRate: formatPercent(result.sessionWinRate, i18n.locale),
+          raceWinRate: formatPercent(result.winRate, i18n.locale),
+        })),
+      };
+    });
+    renderLineChart(content, i18n.t('statistics.sessionWinRate'), series, i18n, i18n.t('marioKart.cc'), {
+      yTicks: [0, .25, .5, .75, 1],
+      formatValue: (value) => formatPercent(value, i18n.locale),
+      showAllLabels: true,
+    });
     const selectedPlayers = normalizedPlayerKeys(globalFilters.playerKeys);
     const conditionColumns = [
       { key: 'cc', type: 'text', label: i18n.t('marioKart.cc'), render: (condition) => i18n.t(`marioKart.cc.${condition.cc}`) }, { key: 'itemSetName', type: 'text', label: i18n.t('marioKart.itemSet') }, { key: 'races', label: i18n.t('statistics.races') },
@@ -554,19 +592,19 @@ function renderOutcomeChart(container, players, i18n) {
   container.append(chart, legend);
 }
 
-function renderLineChart(container, title, series, i18n, xLabel) {
+function renderLineChart(container, title, series, i18n, xLabel, { yTicks, formatValue = (value) => formatScore(value, i18n.locale), showAllLabels = false } = {}) {
   if (!series.length || !series.some((item) => item.points.some((point) => point !== null))) return;
   const width = 760; const height = 300; const left = 48; const right = 18; const top = 24; const bottom = 42;
   const values = series.flatMap((item) => item.points).filter((value) => value !== null);
-  let min = Math.min(...values); let max = Math.max(...values);
+  let min = yTicks?.[0] ?? Math.min(...values); let max = yTicks?.at(-1) ?? Math.max(...values);
   if (min === max) { min -= 1; max += 1; }
   const xCount = Math.max(...series.map((item) => item.points.length), 1);
-  const x = (index) => left + (index / Math.max(xCount - 1, 1)) * (width - left - right);
+  const x = (index) => left + (xCount === 1 && showAllLabels ? .5 : index / Math.max(xCount - 1, 1)) * (width - left - right);
   const y = (value) => top + ((max - value) / (max - min)) * (height - top - bottom);
   const svg = svgNode('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': title, class: 'statistics-line-svg' });
   const zero = svgNode('line', { x1: left, x2: width - right, y1: y(0), y2: y(0), class: 'statistics-axis' }); svg.append(zero);
   const axis = svgNode('line', { x1: left, x2: left, y1: top, y2: height - bottom, class: 'statistics-axis' }); svg.append(axis);
-  [max, min].forEach((value) => { const label = svgNode('text', { x: 4, y: y(value) + 4, class: 'statistics-axis-label' }); label.textContent = formatScore(value, i18n.locale); svg.append(label); });
+  (yTicks ?? [max, min]).forEach((value) => { const label = svgNode('text', { x: 4, y: y(value) + 4, class: 'statistics-axis-label' }); label.textContent = formatValue(value); svg.append(label); });
   series.forEach((item, seriesIndex) => {
     let segment = [];
     const flush = () => {
@@ -576,12 +614,12 @@ function renderLineChart(container, title, series, i18n, xLabel) {
     item.points.forEach((value, index) => {
       if (value === null) { flush(); return; }
       const point = `${x(index)},${y(value)}`; segment.push(point);
-      const circle = svgNode('circle', { cx: x(index), cy: y(value), r: 3.5, class: `statistics-point statistics-line-${seriesIndex % 6}` }); const pointTitle = svgNode('title'); pointTitle.textContent = `${item.name}, ${item.labels?.[index] ?? index + 1}: ${formatScore(value, i18n.locale)}`; circle.append(pointTitle); svg.append(circle);
+      const circle = svgNode('circle', { cx: x(index), cy: y(value), r: 3.5, class: `statistics-point statistics-line-${seriesIndex % 6}` }); const pointTitle = svgNode('title'); pointTitle.textContent = `${item.name}, ${item.labels?.[index] ?? index + 1}: ${item.pointDetails?.[index] ?? formatValue(value)}`; circle.append(pointTitle); svg.append(circle);
     });
     flush();
   });
   const labels = series[0]?.labels ?? [];
-  if (labels.length) { [0, labels.length - 1].filter((value, index, all) => all.indexOf(value) === index).forEach((index) => { const label = svgNode('text', { x: x(index), y: height - 12, 'text-anchor': index ? 'end' : 'start', class: 'statistics-axis-label' }); label.textContent = labels[index]; svg.append(label); }); }
+  if (labels.length) { (showAllLabels ? labels.map((_, index) => index) : [...new Set([0, labels.length - 1])]).forEach((index) => { const label = svgNode('text', { x: x(index), y: height - 12, 'text-anchor': showAllLabels && (labels.length === 1 || (index > 0 && index < labels.length - 1)) ? 'middle' : index ? 'end' : 'start', class: 'statistics-axis-label' }); label.textContent = labels[index]; svg.append(label); }); }
   const legend = node('div', '', 'statistics-line-legend');
   series.forEach((item, index) => { const label = node('span', item.name, `statistics-legend-item statistics-line-${index % 6}`); legend.append(label); });
   const figure = node('figure', '', 'statistics-chart'); figure.append(node('figcaption', title), svg, legend);

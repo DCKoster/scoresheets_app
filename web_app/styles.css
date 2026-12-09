@@ -187,8 +187,8 @@ summary { border-radius: 4px; }
 .mario-race-controls select, .mario-placement-row select { margin: 0; }
 .mario-track-combobox { flex: 1; min-width: 0; }
 .mario-track-combobox input { width: 100%; margin: 0; }
-.mario-item-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
-.mario-item-button { min-height: 56px; margin: 0; overflow-wrap: anywhere; transition: background-color .15s ease, box-shadow .15s ease, color .15s ease, transform .15s ease; }
+.mario-item-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: clamp(4px, 1vw, 8px); container-type: inline-size; }
+.mario-item-button { min-width: 0; min-height: clamp(36px, 10cqi, 56px); padding: clamp(2px, 1.4cqi, 9px) clamp(1px, 1.5cqi, 12px); font-size: clamp(.625rem, 2.8cqi, 1rem); margin: 0; overflow-wrap: anywhere; transition: background-color .15s ease, box-shadow .15s ease, color .15s ease, transform .15s ease; }
 .mario-item-button:not(.is-selected) { border-color: #313d38; background: #33403b; color: #f0f2ed; box-shadow: inset 0 3px 7px rgb(0 0 0 / 32%); }
 .mario-item-button:not(.is-selected):hover { background: #26332e; color: #fff; }
 .mario-item-button.is-selected { border-color: #71804e; background: var(--family); color: var(--text); box-shadow: 0 0 0 3px #dce1ca, 0 3px 7px rgb(74 84 51 / 30%); transform: translateY(-1px); }
@@ -216,9 +216,9 @@ summary { border-radius: 4px; }
 .statistics-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
 .statistics-filters label { color: var(--muted); font-size: .9rem; }
 .statistics-filters select { margin-top: 4px; }
-.mario-win-chart { display: grid; gap: 8px; margin-bottom: 18px; }
-.mario-chart-row { display: grid; grid-template-columns: minmax(80px, 140px) 1fr; align-items: center; gap: 8px; }
-.mario-chart-bar { min-width: 4px; height: 18px; border-radius: 999px; background: var(--primary); }
+.mario-stat-item-picker { grid-column: 1 / -1; min-width: 0; }
+.mario-stat-item-picker summary { cursor: pointer; }
+.mario-stat-item-picker .mario-item-grid { margin-top: 8px; }
 .category-input-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: 8px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); }
 .list-item { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-strong); }
@@ -391,7 +391,6 @@ summary { border-radius: 4px; }
   .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .card { border-radius: 11px; }
   .game-grid, .mario-race-controls, .statistics-filters { grid-template-columns: 1fr; }
-  .mario-item-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mario-placement-buttons { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .statistics-global-filters, .statistics-custom-dates { grid-template-columns: 1fr; }
   .statistics-player-options { position: static; width: 100%; }

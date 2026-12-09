@@ -94,26 +94,45 @@ function renderMarioKartSetup(panel, session, engine, reportError, i18n, editorS
 
 function renderItemButtons(container, draft, i18n, onChange, locked = false) {
   container.replaceChildren();
-  const available = draft.itemSet === 'custom' ? MARIO_KART_ITEMS : (MARIO_KART_ITEM_PRESETS[draft.itemSet]?.items ?? []);
   if (draft.itemSet !== 'custom') {
+    const available = MARIO_KART_ITEM_PRESETS[draft.itemSet]?.items ?? [];
     container.append(element('p', available.length ? i18n.t('marioKart.presetItems', { items: available.join(', ') }) : i18n.t('marioKart.noItemsEnabled'), 'muted'));
     return;
   }
+  container.append(createMarioItemGrid(draft.itemIds, (itemIds) => {
+    draft.itemIds = itemIds;
+    onChange();
+  }, { locked }));
+}
+
+export function createMarioItemGrid(itemIds, onChange, { locked = false, single = false } = {}) {
   const grid = element('div', undefined, 'mario-item-grid');
-  available.forEach((item) => {
-    const button = element('button', item, `mario-item-button${draft.itemIds.includes(item) ? ' is-selected' : ''}`);
-    button.type = 'button'; button.setAttribute('aria-pressed', String(draft.itemIds.includes(item)));
+  const buttons = new Map();
+  const selected = new Set(itemIds);
+  const updateButtons = () => {
+    for (const [item, button] of buttons) {
+      button.classList.toggle('is-selected', selected.has(item));
+      button.setAttribute('aria-pressed', String(selected.has(item)));
+    }
+  };
+  MARIO_KART_ITEMS.forEach((item) => {
+    const button = element('button', item, 'mario-item-button');
+    button.type = 'button';
     button.disabled = locked;
     button.addEventListener('click', () => {
-      const selected = !draft.itemIds.includes(item);
-      draft.itemIds = selected ? [...draft.itemIds, item] : draft.itemIds.filter((value) => value !== item);
-      button.classList.toggle('is-selected', selected);
-      button.setAttribute('aria-pressed', String(selected));
-      onChange();
+      if (selected.has(item)) selected.delete(item);
+      else {
+        if (single) selected.clear();
+        selected.add(item);
+      }
+      updateButtons();
+      onChange([...selected]);
     });
+    buttons.set(item, button);
     grid.append(button);
   });
-  container.append(grid);
+  updateButtons();
+  return grid;
 }
 
 function renderPlacementInputs(container, draft, session, i18n) {

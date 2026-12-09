@@ -137,6 +137,12 @@ test('Mario Kart statistics filter by CC and individual items with variable part
   const result = calculateMarioKartStatistics([session], { cc: '200cc', item: 'Mushroom' });
   assert.deepEqual(result.players.map(({ displayName, races, wins, averagePoints }) => [displayName, races, wins, averagePoints]), [['A', 1, 1, 15], ['B', 1, 0, 12]]);
   assert.equal(calculateMarioKartStatistics([session], { item: 'Red Shell' }).players[0].displayName, 'C');
+  const byCc = calculateMarioKartStatistics([session]).sessionWinRatesByCc;
+  assert.deepEqual(byCc.map(({ cc, players }) => [cc, [...players.values()].map(({ displayName, sessionWinRate }) => [displayName, sessionWinRate])]), [
+    ['150cc', [['C', 0], ['A', 1]]],
+    ['200cc', [['A', 1], ['B', 0]]],
+  ]);
+  assert.deepEqual(result.sessionWinRatesByCc.map(({ cc }) => cc), ['200cc']);
 });
 
 test('Mario Kart statistics distinguish race wins from session wins', () => {
@@ -150,6 +156,7 @@ test('Mario Kart statistics distinguish race wins from session wins', () => {
     totals: { a: 27, b: 27 },
   };
   const result = calculateMarioKartStatistics([session]);
+  assert.deepEqual([...result.sessionWinRatesByCc[0].players.values()].map(({ sessions, sessionWins }) => [sessions, sessionWins]), [[1, 1], [1, 1]]);
   assert.deepEqual(result.players.map(({ displayName, races, wins, winRate, sessions, sessionWins, sessionWinRate }) => [displayName, races, wins, winRate, sessions, sessionWins, sessionWinRate]), [
     ['A', 2, 1, 0.5, 1, 1, 1],
     ['B', 2, 1, 0.5, 1, 1, 1],
