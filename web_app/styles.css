@@ -450,3 +450,14 @@ summary { border-radius: 4px; }
   .cloud-player-row { flex-wrap: wrap; }
   .cloud-player-row > :is(.cloud-player-name, .shared-seat-picker) { order: 1; flex: 0 0 100%; }
 }
+
+.statistics-series-controls { display: grid; gap: 8px; margin-top: 12px; }
+.statistics-series-group { min-width: 0; margin: 0; padding: 4px 10px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.statistics-series-group legend { padding-inline: 4px; font-size: .9rem; font-weight: 700; }
+.statistics-series-entries { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.statistics-series-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin: 0; cursor: pointer; }
+.statistics-series-toggle input { width: 16px; height: 16px; margin: 0; }
+.statistics-series-toggle .statistics-legend-item { overflow-wrap: anywhere; }
+.statistics-series-toggle .statistics-legend-item::before { background: var(--series-colour); }
+.statistics-line.statistics-win-rate-series { stroke: var(--series-colour); stroke-dasharray: var(--series-dash, none); }
+.statistics-point.statistics-win-rate-series { fill: var(--series-colour); }

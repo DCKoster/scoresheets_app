@@ -339,7 +339,7 @@ export function marioKartRecords(sessions) {
         const participant = participants.get(id);
         if (!participant) return;
         records.push({
-          player: participant.displayName, playerKey: groupPlayerKey(participant),
+          player: participant.displayName, playerKey: groupPlayerKey(participant), shared: participant.sharedSeat?.length === 2,
           sessionId: session.id, raceKey, createdAt: session.createdAt, sessionWon: sessionWinners.has(id),
           cc: race.cc, itemSet: race.itemSet, itemSetName: itemPresetName(race.itemSet), itemIds: race.itemIds ?? [],
           placement: Number(race.placements?.[id]), points: Number(race.points?.[id] ?? 0),
@@ -354,7 +354,7 @@ function finishMarioStats(records) {
   const players = new Map();
   records.forEach((record) => {
     let summary = players.get(record.playerKey);
-    if (!summary) { summary = { playerKey: record.playerKey, displayName: record.player, races: 0, wins: 0, sessions: 0, sessionWins: 0, sessionIds: new Set(), totalPoints: 0, totalPlacement: 0 }; players.set(record.playerKey, summary); }
+    if (!summary) { summary = { playerKey: record.playerKey, displayName: record.player, shared: record.shared, races: 0, wins: 0, sessions: 0, sessionWins: 0, sessionIds: new Set(), totalPoints: 0, totalPlacement: 0 }; players.set(record.playerKey, summary); }
     summary.races += 1; summary.wins += record.placement === 1 ? 1 : 0; summary.totalPoints += record.points; summary.totalPlacement += record.placement;
     if (!summary.sessionIds.has(record.sessionId)) {
       summary.sessionIds.add(record.sessionId);
@@ -404,6 +404,8 @@ export function calculateMarioKartStatistics(sessions = [], filters = {}) {
 
 function renderMarioKartDashboard(container, sessions, i18n, globalFilters = {}) {
   const filters = { cc: '', itemSet: '', item: '' };
+  const hiddenSeries = new Set();
+  const seriesColours = new Map();
   const controls = element('div', '', 'statistics-filters');
   const addFilter = (label, values, key, labelFor = (value) => value) => {
     const wrapper = element('label', label); const select = document.createElement('select'); select.id = `mario-stat-${key}`;
@@ -434,10 +436,14 @@ function renderMarioKartDashboard(container, sessions, i18n, globalFilters = {})
     ], statistics.players, i18n, { defaultKey: 'winRate' });
     const byCc = statistics.sessionWinRatesByCc;
     const labels = byCc.map(({ cc }) => i18n.t(`marioKart.cc.${cc}`));
-    const series = statistics.players.map(({ playerKey, displayName }) => {
+    const series = statistics.players.map(({ playerKey, displayName, shared }) => {
+      if (!seriesColours.has(playerKey)) seriesColours.set(playerKey, seriesColours.size);
       const results = byCc.map(({ players }) => players.get(playerKey));
       return {
         name: displayName,
+        key: playerKey,
+        shared,
+        colourIndex: seriesColours.get(playerKey),
         labels,
         points: results.map((result) => result?.sessionWinRate ?? null),
         pointDetails: results.map((result) => result && i18n.t('statistics.sessionWinRateTooltip', {
@@ -452,6 +458,7 @@ function renderMarioKartDashboard(container, sessions, i18n, globalFilters = {})
       yTicks: [0, .25, .5, .75, 1],
       formatValue: (value) => formatPercent(value, i18n.locale),
       showAllLabels: true,
+      hiddenSeries,
     });
     const selectedPlayers = normalizedPlayerKeys(globalFilters.playerKeys);
     const conditionColumns = [
@@ -592,7 +599,71 @@ function renderOutcomeChart(container, players, i18n) {
   container.append(chart, legend);
 }
 
-function renderLineChart(container, title, series, i18n, xLabel, { yTicks, formatValue = (value) => formatScore(value, i18n.locale), showAllLabels = false } = {}) {
+const WIN_RATE_COLOURS = [
+  '#1f6feb', '#b45d00', '#08794e', '#b42363', '#6d3bc0', '#087991',
+  '#c4342d', '#677600', '#784322', '#4b536b', '#a328a0', '#006451',
+  '#a85479', '#4955a8', '#846509', '#3e5b24',
+];
+
+function renderSeriesControls(series, plots, hiddenSeries, i18n) {
+  const controls = node('div', '', 'statistics-series-controls');
+  const empty = node('p', i18n.t('statistics.noVisibleSeries'), 'statistics-chart-note');
+  empty.setAttribute('role', 'status');
+  const updateEmpty = () => { empty.hidden = series.some(({ key }) => !hiddenSeries.has(key)); };
+
+  for (const shared of [false, true]) {
+    const group = series.filter((item) => item.shared === shared);
+    if (!group.length) continue;
+    const fieldset = node('fieldset', '', 'statistics-series-group');
+    const master = document.createElement('input');
+    master.type = 'checkbox';
+    const groupLabel = node('label', '', 'statistics-series-toggle');
+    groupLabel.append(master, node('span', i18n.t(shared ? 'statistics.sharedSeats' : 'statistics.soloPlayers')));
+    const legend = node('legend');
+    legend.append(groupLabel);
+    fieldset.append(legend);
+    const entries = node('div', '', 'statistics-series-entries');
+    const toggles = group.map((item) => {
+      const plot = plots.get(item.key);
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      const label = node('label', '', 'statistics-series-toggle');
+      const name = node('span', item.name, 'statistics-legend-item');
+      name.style.setProperty('--series-colour', WIN_RATE_COLOURS[item.colourIndex % WIN_RATE_COLOURS.length]);
+      label.append(input, name);
+      entries.append(label);
+      const setVisible = (visible) => {
+        input.checked = visible;
+        plot.classList.toggle('hidden', !visible);
+        if (visible) hiddenSeries.delete(item.key);
+        else hiddenSeries.add(item.key);
+      };
+      setVisible(!hiddenSeries.has(item.key));
+      input.addEventListener('change', () => {
+        setVisible(input.checked);
+        syncGroup();
+      });
+      return { input, setVisible };
+    });
+    const syncGroup = () => {
+      const checked = toggles.filter(({ input }) => input.checked).length;
+      master.checked = checked === toggles.length;
+      master.indeterminate = checked > 0 && !master.checked;
+      updateEmpty();
+    };
+    master.addEventListener('change', () => {
+      toggles.forEach(({ setVisible }) => setVisible(master.checked));
+      syncGroup();
+    });
+    syncGroup();
+    fieldset.append(entries);
+    controls.append(fieldset);
+  }
+  controls.append(empty);
+  return controls;
+}
+
+function renderLineChart(container, title, series, i18n, xLabel, { yTicks, formatValue = (value) => formatScore(value, i18n.locale), showAllLabels = false, hiddenSeries } = {}) {
   if (!series.length || !series.some((item) => item.points.some((point) => point !== null))) return;
   const width = 760; const height = 300; const left = 48; const right = 18; const top = 24; const bottom = 42;
   const values = series.flatMap((item) => item.points).filter((value) => value !== null);
@@ -605,24 +676,40 @@ function renderLineChart(container, title, series, i18n, xLabel, { yTicks, forma
   const zero = svgNode('line', { x1: left, x2: width - right, y1: y(0), y2: y(0), class: 'statistics-axis' }); svg.append(zero);
   const axis = svgNode('line', { x1: left, x2: left, y1: top, y2: height - bottom, class: 'statistics-axis' }); svg.append(axis);
   (yTicks ?? [max, min]).forEach((value) => { const label = svgNode('text', { x: 4, y: y(value) + 4, class: 'statistics-axis-label' }); label.textContent = formatValue(value); svg.append(label); });
+  const plots = new Map();
   series.forEach((item, seriesIndex) => {
+    const plot = svgNode('g', {});
+    const colourClass = hiddenSeries ? 'statistics-win-rate-series' : `statistics-line-${seriesIndex % 6}`;
+    if (hiddenSeries) {
+      plot.style.setProperty('--series-colour', WIN_RATE_COLOURS[item.colourIndex % WIN_RATE_COLOURS.length]);
+      const dash = ['', '8 4', '3 4'][Math.floor(item.colourIndex / WIN_RATE_COLOURS.length) % 3];
+      if (dash) plot.style.setProperty('--series-dash', dash);
+      plots.set(item.key, plot);
+    }
+    svg.append(plot);
     let segment = [];
     const flush = () => {
       if (segment.length < 2) { segment = []; return; }
-      svg.append(svgNode('polyline', { points: segment.join(' '), class: `statistics-line statistics-line-${seriesIndex % 6}` })); segment = [];
+      plot.append(svgNode('polyline', { points: segment.join(' '), class: `statistics-line ${colourClass}` })); segment = [];
     };
     item.points.forEach((value, index) => {
       if (value === null) { flush(); return; }
       const point = `${x(index)},${y(value)}`; segment.push(point);
-      const circle = svgNode('circle', { cx: x(index), cy: y(value), r: 3.5, class: `statistics-point statistics-line-${seriesIndex % 6}` }); const pointTitle = svgNode('title'); pointTitle.textContent = `${item.name}, ${item.labels?.[index] ?? index + 1}: ${item.pointDetails?.[index] ?? formatValue(value)}`; circle.append(pointTitle); svg.append(circle);
+      const circle = svgNode('circle', { cx: x(index), cy: y(value), r: 3.5, class: `statistics-point ${colourClass}` }); const pointTitle = svgNode('title'); pointTitle.textContent = `${item.name}, ${item.labels?.[index] ?? index + 1}: ${item.pointDetails?.[index] ?? formatValue(value)}`; circle.append(pointTitle); plot.append(circle);
     });
     flush();
   });
   const labels = series[0]?.labels ?? [];
   if (labels.length) { (showAllLabels ? labels.map((_, index) => index) : [...new Set([0, labels.length - 1])]).forEach((index) => { const label = svgNode('text', { x: x(index), y: height - 12, 'text-anchor': showAllLabels && (labels.length === 1 || (index > 0 && index < labels.length - 1)) ? 'middle' : index ? 'end' : 'start', class: 'statistics-axis-label' }); label.textContent = labels[index]; svg.append(label); }); }
-  const legend = node('div', '', 'statistics-line-legend');
-  series.forEach((item, index) => { const label = node('span', item.name, `statistics-legend-item statistics-line-${index % 6}`); legend.append(label); });
-  const figure = node('figure', '', 'statistics-chart'); figure.append(node('figcaption', title), svg, legend);
+  const figure = node('figure', '', 'statistics-chart');
+  figure.append(node('figcaption', title), svg);
+  if (hiddenSeries) {
+    figure.append(renderSeriesControls(series, plots, hiddenSeries, i18n));
+  } else {
+    const legend = node('div', '', 'statistics-line-legend');
+    series.forEach((item, index) => legend.append(node('span', item.name, `statistics-legend-item statistics-line-${index % 6}`)));
+    figure.append(legend);
+  }
   if (xLabel) figure.append(node('small', xLabel, 'statistics-chart-axis-note'));
   container.append(figure);
 }
