@@ -2,7 +2,7 @@ import { findGame, getGameName } from './data/games.js';
 import { latestCustomItemIds } from './data/mario-kart.js';
 import { applyStaticTranslations, createTranslator, resolveLocale, saveLocale } from './i18n.js';
 import { getScoringEngine } from './scoring/engines.js';
-import { replayMarioKartElo } from './scoring/elo.js';
+import { previewMarioKartElo, replayMarioKartElo } from './scoring/elo.js';
 import { LocalGameRepository, LocalSessionRepository, createId, exportBackup, exportSessionBackup, importBackup, migrateStorage } from './state/repositories.js';
 import { GroupGameRepository, GroupRepository, GroupSessionRepository } from './state/cloud.js';
 import { blankPlayer, playerPicker, validateGroupPlayers } from './ui/group-players.js';
@@ -16,6 +16,7 @@ import { renderStatistics } from './ui/statistics.js';
 import { finalizeEditor, renderEngineEditor } from './ui/session-form.js';
 import { renderGameManager } from './ui/game-manager.js';
 import { renderMarioKartEditor } from './ui/mario-kart.js';
+import { renderEloPreview, renderRaceEloPreview } from './ui/elo-changes.js';
 
 const byId = (id) => document.getElementById(id);
 const dom = {
@@ -23,6 +24,7 @@ const dom = {
   saveSessionButton: byId('save-session'), cancelSession: byId('cancel-session'), cancelSessionEdit: byId('cancel-session-edit'), sessionPlayerEditor: byId('session-player-editor'), sessionPlayers: byId('session-players'), sessionPanel: byId('session-panel'), sessionTitle: byId('session-title'),
   newSessionCard: byId('new-session-card'),
   entryPanel: byId('entry-panel'), savedList: byId('saved-list'), homeSummary: byId('home-summary'),
+  eloPreview: byId('elo-preview'),
   statistics: byId('statistics'),
   gamesList: byId('games-list'), gameForm: byId('game-form'), gameName: byId('game-name'),
   addGame: byId('add-game'), playMode: byId('play-mode'), scoreCategories: byId('score-categories'), addScoreCategory: byId('add-score-category'), categoryScoring: byId('category-scoring'), gameSearch: byId('game-search'),
@@ -42,6 +44,7 @@ let editingGameRevision;
 let savingSession = false;
 const state = { activeSession: null, activeEditorState: { draft: {}, editingRoundId: null }, editingSessionId: null, games: [], sessions: [], historyGrouped: false, gameFilters: { query: '' }, draftScoreCategories: [], competitiveEntryMode: null };
 let elo = null;
+let confirmedHistory = null;
 let eloStatisticsState = {};
 const copySelection = { active: false, ids: new Set() };
 const browserLanguages = navigator.languages?.length ? navigator.languages : [navigator.language];
@@ -98,6 +101,34 @@ function updateTargetRacesVisibility() {
 
 function handleEditorState(engine, editorState, event = {}) {
   state.activeEditorState = editorState;
+  if (engine.id === 'mario-kart-8') renderActiveEloPreview(Boolean(event.racesChanged));
+}
+
+function renderActiveEloPreview(updateSession = true) {
+  const session = state.activeSession;
+  const roster = confirmedHistory && session?.gameId === 'mario-kart-8' && isMarioKart(session) ? validateGroupPlayers(session.participants) : null;
+  const prepared = roster?.valid ? { ...session, participants: roster.participants } : null;
+  const racePreview = dom.entryPanel.querySelector('.elo-current-preview');
+  const { marioDraft: draft, marioEditingRaceId: editingRaceId } = state.activeEditorState;
+  const showLatestRace = racePreview && draft && !editingRaceId && !Object.keys(draft.placements).length;
+  const preview = prepared?.entries.races.length && (updateSession || showLatestRace) ? previewMarioKartElo(confirmedHistory, prepared) : null;
+  if (updateSession) renderEloPreview(dom.eloPreview, session, preview, i18n);
+  if (!racePreview) return;
+
+  let title = 'elo.currentRacePreview';
+  let changes = null;
+  if (prepared && draft) {
+    const engine = getScoringEngine(prepared.scoring.engineId);
+    const result = engine.validateEntry({ ...draft, id: editingRaceId ?? createId('race') }, prepared.participants);
+    if (result.valid) {
+      const tentative = previewMarioKartElo(confirmedHistory, prepared, result.entry);
+      changes = tentative?.byRace.get(result.entry.id) ?? [];
+    } else if (preview && showLatestRace) {
+      title = 'elo.latestRacePreview';
+      changes = preview.byRace.get(prepared.entries.races.at(-1).id) ?? [];
+    }
+  }
+  renderRaceEloPreview(racePreview, title, changes, i18n);
 }
 
 function availablePlayers() {
@@ -168,6 +199,7 @@ function renderDynamic(renderEditor = false) {
     editor(dom.entryPanel, state.activeSession, engine, (key) => alert(localized(key)), i18n, state.activeEditorState, (editorState, event) => handleEditorState(engine, editorState, event));
     dom.saveSessionButton.textContent = i18n.t(state.editingSessionId ? 'session.saveChanges' : 'session.save');
   }
+  renderActiveEloPreview();
 }
 
 async function refresh() {
@@ -180,7 +212,8 @@ async function refresh() {
   if (games !== gameRepository || sessions !== sessionRepository || snapshot !== group.snapshot) return;
   state.games = gameList;
   state.sessions = history.visible;
-  elo = history.confirmed ? replayMarioKartElo(history.confirmed) : null;
+  confirmedHistory = history.confirmed ?? null;
+  elo = confirmedHistory ? replayMarioKartElo(confirmedHistory) : null;
   renderDynamic();
 }
 
@@ -223,6 +256,8 @@ async function saveActiveSession() {
   if (!result.valid) return alert(localized(result.error));
   savingSession = true;
   dom.saveSessionButton.disabled = true;
+  dom.cancelSession.disabled = true;
+  dom.cancelSessionEdit.disabled = true;
   try {
     await repository.save(active);
     if (state.activeSession !== active) return;
@@ -232,6 +267,8 @@ async function saveActiveSession() {
   } finally {
     savingSession = false;
     dom.saveSessionButton.disabled = false;
+    dom.cancelSession.disabled = false;
+    dom.cancelSessionEdit.disabled = false;
   }
 }
 
@@ -239,6 +276,7 @@ function closeActiveSession() {
   byId('group-edit-players').classList.add('hidden');
   byId('group-edit-players').replaceChildren();
   state.activeSession = null; state.activeEditorState = { draft: {}, editingRoundId: null }; state.editingSessionId = null;
+  renderActiveEloPreview();
   dom.sessionPanel.classList.add('hidden'); dom.newSessionCard.classList.remove('hidden'); dom.sessionPlayerEditor.classList.add('hidden'); dom.cancelSession.classList.add('hidden'); dom.cancelSessionEdit.classList.add('hidden'); dom.saveSessionButton.textContent = i18n.t('session.save');
 }
 
@@ -406,6 +444,7 @@ const groups = installGroups({
       state.sessions = [];
       state.games = [];
       elo = null;
+      confirmedHistory = null;
       eloStatisticsState = {};
       dom.playersInput.value = '';
       newGroupPlayers = [blankPlayer(), blankPlayer()];

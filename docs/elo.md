@@ -26,6 +26,8 @@ For example, against a 1700-rated opponent, a 1500-rated racer is expected to wi
 
 Statistics shows separate all-time standings for solo players and pairs in the selected group. Statistics filters do not change these standings. A confirmed session's race details show each rated seat's change and resulting rating after each race, plus the net change across the session.
 
+While entering or editing a session, the Elo preview shows the projected change and resulting rating for each entered race and the net change across the session. The current race preview updates as soon as its placements are complete. Cancelling the draft discards the preview. The standings use only the last confirmed group history, so a saved session starts counting toward Elo after successful sync.
+
 The Elo history chart compares up to six solo players or six teams. Choose all time or the last 50 rated races in the group. The horizontal axis follows race order, and the slider shows the date and each selected competitor's rating after that race. A rating stays flat while a competitor sits out. The chart starts a competitor's line after their first rated race and keeps their real rating when zooming into recent results.
 
 The app starts from the group's complete confirmed Mario Kart 8 history. It replays sessions by played timestamp, then by session ID when timestamps match, and races in their saved order. This includes eligible results saved before Elo was introduced. A confirmed edit, backdated import, or deletion can change the ratings and displayed race changes for results that came after it. An account leaving a group does not remove its past results.

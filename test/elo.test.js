@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { eloChartSeries, rateEloResult, replayMarioKartElo } from '../web_app/src/scoring/elo.js';
+import { eloChartSeries, previewMarioKartElo, rateEloResult, replayMarioKartElo } from '../web_app/src/scoring/elo.js';
+import { GroupSessionRepository } from '../web_app/src/state/cloud.js';
 
 const member = (id, userId = id) => ({ id, userId, displayName: id });
 const pair = (first, second) => ({
@@ -104,6 +105,83 @@ test('recomputes downstream changes after backdated imports, corrections, and de
   assert.deepEqual(replayMarioKartElo([sameDate, latest]), replayMarioKartElo([latest, sameDate]));
   assert.deepEqual(replayMarioKartElo([latest]), before);
   assert.equal(replayMarioKartElo([imported]).bySession.has('z'), false);
+});
+
+test('previews newly entered races in order without changing confirmed history', () => {
+  const saved = session('saved', [race('r', 'a', 'b')], undefined, '01');
+  const draft = session('draft', [race('first', 'a', 'b')], undefined, '02');
+  const confirmed = [saved];
+  const firstPreview = previewMarioKartElo(confirmed, draft);
+  assert.equal(firstPreview.byRace.get('first')[0].before, 1516);
+  draft.entries.races.push(race('second', 'b', 'a'));
+  const nextPreview = previewMarioKartElo(confirmed, draft);
+  assert.deepEqual(nextPreview.byRace.get('first'), firstPreview.byRace.get('first'));
+  assert.equal(nextPreview.byRace.get('second')[0].before, firstPreview.byRace.get('first')[1].after);
+  assert.deepEqual(nextPreview, replayMarioKartElo([...confirmed, draft]).bySession.get('draft'));
+  assert.equal(replayMarioKartElo(confirmed).standings[0].rating, 1516);
+  assert.equal(previewMarioKartElo(null, draft), null);
+});
+
+test('editing a session previews its replacement at the original date, including pending edits', () => {
+  const earlier = session('earlier', [race('r', 'a', 'b')], undefined, '01');
+  const saved = session('saved', [race('first', 'a', 'b'), race('second', 'a', 'b')], undefined, '02');
+  const later = session('later', [race('r', 'a', 'b')], undefined, '03');
+  const draft = { ...saved, pending: true, entries: { races: [race('first', 'b', 'a'), race('second', 'a', 'b')] } };
+  const preview = previewMarioKartElo([earlier, saved, later], draft);
+  assert.equal(preview.byRace.get('first')[0].before, 1484);
+  assert.equal(preview.byRace.get('second')[0].before, preview.byRace.get('first')[1].after);
+  assert.deepEqual(preview, replayMarioKartElo([earlier, { ...draft, pending: false }, later]).bySession.get('saved'));
+});
+
+test('a tentative race uses the existing draft ratings and leaves entered races and totals intact', () => {
+  const saved = session('saved', [race('r', 'a', 'b')], undefined, '01');
+  const entered = race('entered', 'a', 'b');
+  const draft = session('draft', [entered], undefined, '02');
+  const before = previewMarioKartElo([saved], draft);
+  const currentRace = race('current', 'b', 'a');
+  const live = previewMarioKartElo([saved], draft, currentRace);
+  assert.equal(live.byRace.get('current')[0].before, before.net.find(({ key }) => key === 'member:b').after);
+  assert.equal(live.net[0].before, 1516);
+  assert.deepEqual(live, replayMarioKartElo([saved, { ...draft, entries: { races: [entered, currentRace] } }]).bySession.get('draft'));
+
+  const replacement = race('entered', 'b', 'a');
+  const editing = previewMarioKartElo([saved], draft, replacement);
+  assert.deepEqual([...editing.byRace.keys()], ['entered']);
+  assert.equal(editing.byRace.get('entered')[0].before, 1484);
+  assert.deepEqual(draft.entries.races, [entered]);
+  assert.deepEqual(previewMarioKartElo([saved], draft), before);
+});
+
+test('only acknowledged saves and deletions affect the confirmed Elo history', async () => {
+  const earlier = session('earlier', [race('r', 'a', 'b')], undefined, '01');
+  const later = session('later', [race('r', 'b', 'a')], undefined, '02');
+  const draft = session('draft', [race('r', 'a', 'b')], undefined, '03');
+  let snapshot = { sessions: [earlier, later] };
+  let operations = [
+    { type: 'save', id: draft.id, match: draft, expectedRevision: 0 },
+    { type: 'delete', id: earlier.id, expectedRevision: 1 },
+  ];
+  const repository = new GroupSessionRepository({ accountId: 'a', read: async () => ({ snapshot, operations }) });
+  const initial = replayMarioKartElo(snapshot.sessions);
+
+  const pending = await repository.history();
+  assert.deepEqual(pending.visible.map(({ id }) => id), ['draft', 'later']);
+  assert.deepEqual(replayMarioKartElo(pending.confirmed), initial);
+  operations = operations.map((operation) => ({ ...operation, error: 'cloud.conflict' }));
+  assert.deepEqual(replayMarioKartElo((await repository.history()).confirmed), initial);
+
+  operations = [];
+  snapshot = { sessions: [later] };
+  const afterDeletion = replayMarioKartElo((await repository.history()).confirmed);
+  assert.equal(afterDeletion.bySession.has(earlier.id), false);
+  assert.equal(afterDeletion.bySession.get(later.id).byRace.get('r')[0].before, 1500);
+  assert.equal(afterDeletion.standings.find(({ key }) => key === 'member:b').rating, 1516);
+  assert.equal(afterDeletion.timeline.length, 1);
+
+  snapshot = { sessions: [later, draft] };
+  const afterSave = replayMarioKartElo((await repository.history()).confirmed);
+  assert.equal(afterSave.bySession.has(draft.id), true);
+  assert.equal(afterSave.timeline.length, 2);
 });
 
 test('Elo charts carry earlier ratings into a recent window without rating newcomers early', () => {

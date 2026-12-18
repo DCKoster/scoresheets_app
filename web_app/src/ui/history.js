@@ -2,6 +2,7 @@ import { rankTotals } from '../scoring/engines.js';
 import { getGameName } from '../data/games.js';
 import { isSessionDate } from '../utils/dates.js';
 import { formatRoundScores } from './round-scores.js';
+import { formatEloChanges } from './elo-changes.js';
 
 function node(tag, text, className) { const value = document.createElement(tag); value.textContent = text; if (className) value.className = className; return value; }
 
@@ -16,13 +17,7 @@ export function groupSessionsByGame(sessions) {
 }
 
 function renderEloChanges(key, changes, i18n) {
-  const options = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
-  const rating = new Intl.NumberFormat(i18n.locale, options);
-  const signed = new Intl.NumberFormat(i18n.locale, { ...options, signDisplay: 'exceptZero' });
-  const text = changes.map(({ displayName, change, after }) => i18n.t('elo.seatChange', {
-    name: displayName, change: signed.format(change), rating: rating.format(after),
-  })).join(' · ');
-  return node('div', i18n.t(key, { changes: text }), 'history-elo-change');
+  return node('div', i18n.t(key, { changes: formatEloChanges(changes, i18n) }), 'history-elo-change');
 }
 
 function renderSession(session, currentNames, { onDelete, onEdit, onExportSession, onCopy, selection, elo }, i18n) {

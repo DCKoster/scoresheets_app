@@ -256,6 +256,13 @@ summary { border-radius: 4px; }
 .shared-seat-picker select { margin-top: 3px; }
 .history-shared-seat { display: block; color: var(--muted); }
 .history-elo-change { color: var(--muted); font-size: 0.875rem; margin-bottom: 0.4rem; }
+.elo-preview { margin-top: 16px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card-alt); overflow-wrap: anywhere; }
+.elo-preview h3 { margin: 0; }
+.elo-preview > p { margin: 4px 0 12px; color: var(--muted); font-size: .875rem; }
+.elo-current-preview { margin-top: 0; }
+.elo-current-preview h3 { margin-bottom: 4px; }
+.elo-preview-total { margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.elo-preview-race + .elo-preview-race { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .copy-credentials { padding: .75rem; margin-block: .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card-alt); }
 .copy-credentials h3 { margin: 0; }
 .round-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }

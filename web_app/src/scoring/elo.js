@@ -25,6 +25,7 @@ export function rateEloResult(entries, ratingByKey) {
 }
 
 function compareText(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+function compareSessions(a, b) { return compareText(a.createdAt, b.createdAt) || compareText(a.id, b.id); }
 
 /** Replay one private group's acknowledged Mario Kart 8 history. */
 export function replayMarioKartElo(sessions) {
@@ -34,7 +35,7 @@ export function replayMarioKartElo(sessions) {
   const timeline = [];
   const ordered = sessions.filter((session) => session.gameId === 'mario-kart-8'
     && session.scoring?.engineId === 'mario-kart-8' && !session.pending && !session.syncError)
-    .sort((a, b) => compareText(a.createdAt, b.createdAt) || compareText(a.id, b.id));
+    .sort(compareSessions);
   for (const session of ordered) {
     const seats = new Map();
     for (const seat of session.participants) {
@@ -66,6 +67,20 @@ export function replayMarioKartElo(sessions) {
     if (byRace.size) bySession.set(session.id, { byRace, net: [...netByKey.values()] });
   }
   return { standings: [...standings.values()], bySession, timeline };
+}
+
+/** Preview a draft session, optionally including a tentative new or edited race. */
+export function previewMarioKartElo(confirmedSessions, session, currentRace = null) {
+  if (!confirmedSessions || session.gameId !== 'mario-kart-8' || session.scoring?.engineId !== 'mario-kart-8') return null;
+  const previous = confirmedSessions.filter((saved) => saved.id !== session.id && compareSessions(saved, session) < 0);
+  const races = [...session.entries.races];
+  if (currentRace) {
+    const index = races.findIndex(({ id }) => id === currentRace.id);
+    if (index === -1) races.push(currentRace);
+    else races[index] = currentRace;
+  }
+  const draft = { ...session, entries: { ...session.entries, races }, pending: false, syncError: null };
+  return replayMarioKartElo([...previous, draft]).bySession.get(session.id) ?? { byRace: new Map(), net: [] };
 }
 
 /** Points after rated races, with the last known rating carried into a clipped window. */

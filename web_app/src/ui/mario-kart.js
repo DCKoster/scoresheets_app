@@ -135,7 +135,7 @@ export function createMarioItemGrid(itemIds, onChange, { locked = false, single 
   return grid;
 }
 
-function renderPlacementInputs(container, draft, session, i18n) {
+function renderPlacementInputs(container, draft, session, i18n, setState) {
   container.replaceChildren();
   session.participants.filter((participant) => draft.participantIds.includes(participant.id)).forEach((participant) => {
     const row = element('div', undefined, 'mario-placement-row');
@@ -147,7 +147,7 @@ function renderPlacementInputs(container, draft, session, i18n) {
       const button = element('button', String(place), `mario-place-button${selectedPlace === place ? ' is-selected' : ''}`);
       button.type = 'button'; button.setAttribute('aria-label', i18n.t('marioKart.place', { place })); button.setAttribute('aria-pressed', String(selectedPlace === place));
       button.disabled = usedByOther.has(place);
-      button.addEventListener('click', () => { draft.placements[participant.id] = place; renderPlacementInputs(container, draft, session, i18n); });
+      button.addEventListener('click', () => { draft.placements[participant.id] = place; renderPlacementInputs(container, draft, session, i18n, setState); setState(); });
       buttons.append(button);
     });
     row.append(buttons); container.append(row);
@@ -198,12 +198,12 @@ export function renderMarioKartEditor(panel, session, engine, reportError, i18n,
     roster.querySelectorAll('.mario-roster-row, .mario-add-player').forEach((node) => node.remove());
     session.participants.forEach((participant) => {
       const label = element('label', undefined, 'mario-roster-row'); const input = document.createElement('input'); input.type = 'checkbox'; input.checked = draft.participantIds.includes(participant.id);
-      input.addEventListener('change', () => { draft.participantIds = [...roster.querySelectorAll('input:checked')].map((item) => item.value); renderPlacementInputs(placements, draft, session, i18n); setState(); });
+      input.addEventListener('change', () => { draft.participantIds = [...roster.querySelectorAll('input:checked')].map((item) => item.value); renderPlacementInputs(placements, draft, session, i18n, setState); setState(); });
       input.value = participant.id; label.append(input, element('span', participant.displayName)); roster.append(label);
     });
     if (editorState.marioFixedRoster) return;
     const addRow = element('div', undefined, 'mario-add-player'); const input = element('input'); input.placeholder = i18n.t('marioKart.newPlayer'); const button = element('button', i18n.t('marioKart.addPlayer'), 'secondary'); button.type = 'button';
-    const add = () => { const name = input.value.trim(); if (!name) return; if (session.participants.some((participant) => participant.displayName.toLocaleLowerCase() === name.toLocaleLowerCase())) return reportError('errors.playersUnique'); const participant = { id: createId('participant'), displayName: name }; session.participants.push(participant); draft.participantIds.push(participant.id); input.value = ''; renderRoster(); renderPlacementInputs(placements, draft, session, i18n); setState(); };
+    const add = () => { const name = input.value.trim(); if (!name) return; if (session.participants.some((participant) => participant.displayName.toLocaleLowerCase() === name.toLocaleLowerCase())) return reportError('errors.playersUnique'); const participant = { id: createId('participant'), displayName: name }; session.participants.push(participant); draft.participantIds.push(participant.id); input.value = ''; renderRoster(); renderPlacementInputs(placements, draft, session, i18n, setState); setState(); };
     button.addEventListener('click', add); input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); add(); } }); addRow.append(input, button); roster.append(addRow);
   };
   appendRaceDetails(roster);
@@ -212,8 +212,9 @@ export function renderMarioKartEditor(panel, session, engine, reportError, i18n,
     lockedDetails?.remove();
   } else if (lockedDetails) raceForm.append(lockedDetails);
   raceForm.append(trackLabel);
-  const placements = element('div', undefined, 'mario-placements'); raceForm.append(element('h3', i18n.t('marioKart.placements')), placements); renderRoster(); renderPlacementInputs(placements, draft, session, i18n);
+  const placements = element('div', undefined, 'mario-placements'); raceForm.append(element('h3', i18n.t('marioKart.placements')), placements); renderRoster(); renderPlacementInputs(placements, draft, session, i18n, setState);
   const buttons = element('div', undefined, 'button-row'); const save = element('button', i18n.t(editingRaceId ? 'marioKart.updateRace' : 'marioKart.addRace')); save.type = 'button'; const cancel = element('button', i18n.t('session.cancelRoundEdit'), 'secondary'); cancel.type = 'button'; if (!editingRaceId) cancel.classList.add('hidden'); buttons.append(save, cancel); raceForm.append(buttons);
+  raceForm.append(element('section', undefined, 'elo-preview elo-current-preview hidden'));
   panel.append(raceForm);
 
   const races = element('div', undefined, 'mario-races'); const totals = element('div'); panel.append(races, totals);
@@ -235,7 +236,8 @@ export function renderMarioKartEditor(panel, session, engine, reportError, i18n,
     if (!result.valid) return reportError(result.error);
     if (editingRaceId) { const race = session.entries.races.find((item) => item.id === editingRaceId); if (race) Object.assign(race, result.entry); }
     else session.entries.races.push(result.entry);
-    editingRaceId = null; draft = draftFromRace(null, session.participants); setState(); onStateChange({ ...editorState, marioDraft: draft, marioEditingRaceId: null }, { raceAdded: !wasEditing }); renderMarioKartEditor(panel, session, engine, reportError, i18n, { ...editorState, marioDraft: draft, marioEditingRaceId: null }, onStateChange);
+    editingRaceId = null; draft = draftFromRace(null, session.participants); onStateChange({ ...editorState, marioDraft: draft, marioEditingRaceId: null }, { raceAdded: !wasEditing, racesChanged: true }); renderMarioKartEditor(panel, session, engine, reportError, i18n, { ...editorState, marioDraft: draft, marioEditingRaceId: null }, onStateChange);
   });
   cancel.addEventListener('click', () => { editingRaceId = null; draft = draftFromRace(null, session.participants); setState(); renderMarioKartEditor(panel, session, engine, reportError, i18n, { ...editorState, marioDraft: draft, marioEditingRaceId: null }, onStateChange); });
+  setState();
 }
