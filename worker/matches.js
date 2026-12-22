@@ -9,9 +9,15 @@ import { currentUser } from './auth.js';
 const sharedSeatSql = `json((SELECT json_group_array(json_object('userId', user_id, 'displayName', display_name))
   FROM (SELECT user_id, display_name FROM shared_seat_members m
     WHERE m.group_id = p.group_id AND m.session_id = p.session_id AND m.participant_id = p.participant_id ORDER BY position)))`;
-const fields = `s.*, (SELECT json_group_array(json_object(
+const participantFields = `(SELECT json_group_array(json_object(
   'id', p.participant_id, 'userId', p.user_id, 'displayName', p.display_name, 'sharedSeat', ${sharedSeatSql}))
   FROM (SELECT * FROM session_participants WHERE group_id = s.group_id AND session_id = s.id ORDER BY position) p) AS participants`;
+const fields = `s.*, ${participantFields}`;
+// Summary and normal-statistics tools need raw entries only for selected winners.
+const summaryFields = `s.id, s.builtin_game_id, s.custom_game_id, s.game_revision, s.created_by,
+  s.played_at, s.updated_at, s.revision, s.scoring_snapshot, s.totals,
+  CASE WHEN json_extract(s.scoring_snapshot, '$.scoring.engineId') = 'winner-only' THEN s.entries ELSE '{}' END AS entries,
+  '{}' AS category_totals, ${participantFields}`;
 
 function readEntries(source, participants, categories = []) {
   const entries = JSON.parse(source);
@@ -67,13 +73,45 @@ function playedAt(value) {
 export async function history(url, db, groupId) {
   const limit = 10;
   const after = url.searchParams.get('after');
-  const values = after ? [groupId, playedAt(after), identifier(url.searchParams.get('id'))] : [groupId];
-  const result = await rows(db, `SELECT ${fields} FROM game_sessions s
-    WHERE s.group_id = ? AND s.deleted_at IS NULL ${after ? 'AND (s.played_at, s.id) < (?, ?)' : ''}
-    ORDER BY s.played_at DESC, s.id DESC LIMIT ${limit + 1}`, ...values);
+  const cursor = after ? { after: playedAt(after), id: identifier(url.searchParams.get('id')) } : null;
+  const result = await sessionRows(db, groupId, { cursor, limit: limit + 1 });
   const sessions = result.slice(0, limit).map(serialize);
   const next = result.length > limit ? { after: sessions.at(-1).createdAt, id: sessions.at(-1).id } : null;
   return json({ sessions, next });
+}
+
+function sessionRows(db, groupId, { cursor, gameId, from, to, limit, summaryOnly = false } = {}) {
+  const filters = ['s.group_id = ?', 's.deleted_at IS NULL'];
+  const values = [groupId];
+  if (cursor) {
+    filters.push('(s.played_at, s.id) < (?, ?)');
+    values.push(cursor.after, cursor.id);
+  }
+  if (gameId) {
+    filters.push('(s.builtin_game_id = ? OR s.custom_game_id = ?)');
+    values.push(gameId, gameId);
+  }
+  if (from) {
+    filters.push('s.played_at >= ?');
+    values.push(from);
+  }
+  if (to) {
+    filters.push('s.played_at <= ?');
+    values.push(to);
+  }
+  if (limit !== undefined) values.push(limit);
+  return rows(db, `SELECT ${summaryOnly ? summaryFields : fields} FROM game_sessions s
+    WHERE ${filters.join(' AND ')} ORDER BY s.played_at DESC, s.id DESC ${limit === undefined ? '' : 'LIMIT ?'}`, ...values);
+}
+
+export async function sessionRecords(db, groupId, options) {
+  return (await sessionRows(db, groupId, options)).map(serialize);
+}
+
+export async function sessionRecord(db, groupId, sessionId) {
+  const record = await first(db, `SELECT ${fields} FROM game_sessions s
+    WHERE s.group_id = ? AND s.id = ? AND s.deleted_at IS NULL`, groupId, sessionId);
+  return record ? serialize(record) : null;
 }
 
 function normalizeParticipants(input) {

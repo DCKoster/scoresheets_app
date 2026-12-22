@@ -68,7 +68,14 @@ function incrementLimit(db, key, window, limit) {
 }
 
 export async function signIn(request, url, db) {
-  const { username: input, code: value } = await readJson(request, 4096);
+  const credentials = await readJson(request, 4096);
+  const { user, token } = await authenticateLogin(request, db, credentials);
+  const response = json({ user });
+  response.headers.set('Set-Cookie', sessionCookie(url, token, sessionSeconds));
+  return response;
+}
+
+export async function authenticateLogin(request, db, { username: input, code: value }) {
   const username = normalizeUsername(input);
   const code = typeof value === 'string' ? value.trim().toLowerCase() : '';
   requireValue(username && /^[a-f0-9]{32}$/.test(code), 'cloud.invalidLogin', 401);
@@ -97,9 +104,7 @@ export async function signIn(request, url, db) {
   requireValue(byIp.results[0]?.attempts <= 20 && byAccount.results[0]?.attempts <= 10, 'cloud.rateLimited', 429);
   const user = account.results[0];
   requireValue(user, 'cloud.invalidLogin', 401);
-  const response = json({ user });
-  response.headers.set('Set-Cookie', sessionCookie(url, token, sessionSeconds));
-  return response;
+  return { user, token, fingerprint };
 }
 
 export async function signOut(request, url, db) {

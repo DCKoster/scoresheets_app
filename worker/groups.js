@@ -13,8 +13,12 @@ export async function requireMember(db, groupId, userId) {
 }
 
 export async function listGroups(db, user) {
-  return json({ user, groups: await rows(db, `SELECT g.id, g.name FROM group_members m JOIN groups g ON g.id = m.group_id
-    WHERE m.user_id = ? AND m.removed_at IS NULL ORDER BY g.name, g.id`, user.id) });
+  return json({ user, groups: await groupsForUser(db, user.id) });
+}
+
+export function groupsForUser(db, userId) {
+  return rows(db, `SELECT g.id, g.name FROM group_members m JOIN groups g ON g.id = m.group_id
+    WHERE m.user_id = ? AND m.removed_at IS NULL ORDER BY g.name, g.id`, userId);
 }
 
 export async function createGroup(request, db, user) {

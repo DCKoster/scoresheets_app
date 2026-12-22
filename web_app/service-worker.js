@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'scoresheets-shell-v38';
+const CACHE_VERSION = 'scoresheets-shell-v39';
 
 const APP_SHELL = [
   '/',
@@ -75,6 +75,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
+  if (url.pathname === '/mcp' || url.pathname.startsWith('/.well-known/oauth-')) return;
 
   // Navigation: serve the cached application shell.
   if (request.mode === 'navigate') {

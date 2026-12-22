@@ -15,6 +15,17 @@ export function json(body, status = 200) {
 
 export async function readJson(request, limit = 131072) {
   requireValue(request.headers.get('content-type')?.split(';')[0] === 'application/json', 'cloud.invalid', 415);
+  try {
+    const parsed = JSON.parse(await readText(request, limit));
+    requireValue(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
+    return parsed;
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(400, 'cloud.invalid');
+  }
+}
+
+export async function readText(request, limit) {
   const reader = request.body?.getReader();
   requireValue(reader);
   const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -31,9 +42,7 @@ export async function readJson(request, limit = 131072) {
       }
       text += decoder.decode(value, { stream: true });
     }
-    const parsed = JSON.parse(text + decoder.decode());
-    requireValue(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
-    return parsed;
+    return text + decoder.decode();
   } catch (error) {
     if (error instanceof HttpError) throw error;
     throw new HttpError(400, 'cloud.invalid');

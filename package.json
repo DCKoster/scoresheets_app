@@ -11,6 +11,7 @@
     "db:preview": "wrangler d1 migrations apply DB --env preview --remote",
     "owner:recover": "node scripts/recover-owner.js",
     "verify:cloud": "node scripts/verify-cloud.js",
+    "verify:mcp": "node scripts/verify-mcp.js",
     "verify:browser": "node scripts/verify-browser.js",
     "verify:cpu": "node scripts/verify-cpu.js"
   },
@@ -20,5 +21,9 @@
   },
   "engines": {
     "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
   }
 }

@@ -67,3 +67,31 @@ npm run verify:browser -- http://localhost:8787 /tmp/scoresheets-fixtures.json
 ```
 
 See the [preview verification report](docs/preview-login-code-verification.md) for measured CPU and the Workers Free rollout gate.
+
+### Read-only MCP for ChatGPT
+
+The Worker exposes a Streamable HTTP MCP endpoint at `/mcp`, protected by OAuth with the Scoresheets owner account. It provides eight read-only tools for synced private groups, players, game templates, saved matches, statistics, and Mario Kart Elo. The MCP and the website use the same scoring rules and data.
+
+To enable it on an environment, apply the D1 migrations, configure the OAuth client, and deploy the Worker. Set `MCP_CLIENT_ID` to a client identifier of your choice and `MCP_CLIENT_SECRET` to a random secret of at least 32 characters (for example, generate one with `openssl rand -hex 32`). Store both as Wrangler secrets in that environment. The default exact OAuth callback is `https://chatgpt.com/connector_platform_oauth_redirect`. If ChatGPT shows a different HTTPS callback, set `MCP_REDIRECT_URI` to that exact URL. The production resource is `https://scoresheet.dckoster.com/mcp`.
+
+For the preview environment, run the following after configuring Wrangler access. Use `production` as the environment when deploying the verified build to production.
+
+```sh
+npx wrangler d1 migrations apply DB --env preview --remote
+npx wrangler secret put MCP_CLIENT_ID --env preview
+npx wrangler secret put MCP_CLIENT_SECRET --env preview
+npm run deploy:preview
+```
+
+In [ChatGPT Plugins](https://chatgpt.com/plugins), add a custom MCP server with the deployed endpoint as the server URL, OAuth authentication, and the same client ID and secret. Sign in with the Scoresheets owner username and login code when prompted. The OAuth scope is `scoresheets:read`. Connections use one-hour access tokens and rotating refresh tokens for up to 30 days. Replacing the owner's login code revokes all of the owner's MCP credentials. OAuth metadata and consent are available only when the client is configured.
+
+Tools use stable group, session and game IDs. Competitor keys from `list_players` and session participants allow precise filtering, including guest and shared-seat identities. Date-only filters are inclusive UTC dates. `list_sessions` returns a `next` cursor for the next page. `get_elo` uses all confirmed Mario Kart history and supports optional session-specific changes and paginated race history.
+
+For local verification, use a fresh temporary D1 database and test-only values for `OWNER_RECOVERY_KEY`, `MCP_CLIENT_ID` and `MCP_CLIENT_SECRET` in an ignored environment file. Run the existing cloud verification first to generate fixtures, then the MCP verification using the same Worker and files.
+
+```sh
+npm run verify:cloud -- http://localhost:8787 /tmp/scoresheets-test.env /tmp/scoresheets-fixtures.json
+npm run verify:mcp -- http://localhost:8787 /tmp/scoresheets-test.env /tmp/scoresheets-fixtures.json
+```
+
+Both verification scripts rotate the disposable owner's login code. The MCP script also creates a Mario Kart session and verifies token exchange, permissions, history pagination and analytics through an official MCP SDK client.

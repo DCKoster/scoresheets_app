@@ -2,6 +2,28 @@ import { currentUser, recoverOwner, signIn, signOut } from './auth.js';
 import { addMember, archiveTemplate, createGroup, listGroups, listTemplates, removeMember, replaceMemberCode, roster, saveTemplate } from './groups.js';
 import { history, importPreflight, importStatus, syncMatch } from './matches.js';
 import { HttpError, identifier, json, requireValue } from './http.js';
+import { authorizationMetadata, challenge, mcpConfig, mcpUser, oauthRoute, protectedResource } from './mcp-auth.js';
+
+const mcpPaths = new Set([
+  '/mcp', '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp',
+  '/.well-known/oauth-authorization-server', '/api/mcp/authorize', '/api/mcp/token', '/api/mcp/revoke',
+]);
+
+async function mcp(request, env, url) {
+  const config = mcpConfig(env, url);
+  if (!config) return json({ error: 'mcp_unavailable' }, 503);
+  if (url.pathname.startsWith('/.well-known/')) {
+    if (request.method !== 'GET') return new Response(null, { status: 405, headers: { Allow: 'GET' } });
+    return url.pathname === '/.well-known/oauth-authorization-server' ? authorizationMetadata(config) : protectedResource(config);
+  }
+  if (url.pathname !== '/mcp') return oauthRoute(request, env.DB, config, url);
+  const origin = request.headers.get('Origin');
+  if (origin && origin !== config.origin && origin !== 'https://chatgpt.com') return json({ error: 'invalid_origin' }, 403);
+  const user = await mcpUser(request, env.DB, config);
+  if (!user) return challenge(config);
+  const { serveMcp } = await import('./mcp.js');
+  return serveMcp(request, env.DB, user);
+}
 
 async function api(request, env, url) {
   const { DB: db } = env;
@@ -58,16 +80,18 @@ async function api(request, env, url) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    const isMcp = mcpPaths.has(url.pathname);
+    if (!isMcp && url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     let response;
     try {
-      response = await api(request, env, url);
+      response = await (isMcp ? mcp(request, env, url) : api(request, env, url));
     } catch (error) {
       if (!(error instanceof HttpError)) console.error('Scoresheets API request failed', error.name, error.code ?? '');
-      response = error instanceof HttpError ? json({ error: error.message }, error.status) : json({ error: 'cloud.serverError' }, 500);
+      response = error instanceof HttpError ? json({ error: isMcp ? 'invalid_request' : error.message }, error.status) : json({ error: isMcp ? 'server_error' : 'cloud.serverError' }, 500);
     }
     const safe = new Response(response.body, response);
     safe.headers.set('Cache-Control', 'private, no-store');
+    if (isMcp) safe.headers.set('Pragma', 'no-cache');
     safe.headers.set('X-Content-Type-Options', 'nosniff');
     return safe;
   },
