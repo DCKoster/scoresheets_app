@@ -22,7 +22,7 @@ const [owner, , member] = identities;
 const scope = 'scoresheets:read';
 const verifier = randomBytes(32).toString('base64url');
 const resource = origin + '/mcp';
-const redirectUri = env.MCP_REDIRECT_URI || 'https://chatgpt.com/connector_platform_oauth_redirect';
+const redirectUri = env.MCP_REDIRECT_URI?.split(',')[0].trim() || 'https://chatgpt.com/connector_platform_oauth_redirect';
 const params = {
   client_id: env.MCP_CLIENT_ID, redirect_uri: redirectUri, resource, response_type: 'code', scope,
   state: 'test-state', code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url'),
@@ -45,9 +45,15 @@ const unauthorized = await request('/mcp', { method: 'POST', status: 401 });
 assert.match(unauthorized.headers.get('WWW-Authenticate'), /oauth-protected-resource\/mcp/);
 await request('/mcp', { method: 'POST', status: 403, headers: { Origin: 'https://example.test' } });
 await request('/mcp', { method: 'POST', status: 401, headers: { Cookie: accounts.owner.cookie } });
-await request(oauth.authorization_endpoint + '?' + new URLSearchParams({ ...params, redirect_uri: 'https://example.test' }), { status: 400 });
+for (const rejected of ['https://example.test', 'http://example.test:4567/callback', 'http://localhost/callback', 'http://localhost:4567/other', 'https://localhost:4567/callback']) {
+  await request(oauth.authorization_endpoint + '?' + new URLSearchParams({ ...params, redirect_uri: rejected }), { status: 400 });
+}
+// Claude Code uses a loopback callback on any port.
+const loopback = await request(oauth.authorization_endpoint + '?' + new URLSearchParams({ ...params, redirect_uri: 'http://localhost:4567/callback' }));
+assert(loopback.headers.get('Content-Security-Policy').includes(`form-action 'self' http://localhost:4567`));
+if (!env.MCP_REDIRECT_URI) await request(oauth.authorization_endpoint + '?' + new URLSearchParams({ ...params, redirect_uri: 'https://claude.ai/api/mcp/auth_callback' }));
 const page = await request(oauth.authorization_endpoint + '?' + new URLSearchParams(params));
-assert.match(await page.text(), /Connect Scoresheets to ChatGPT/);
+assert.match(await page.text(), /Connect Scoresheets/);
 assert.match(page.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/);
 assert(page.headers.get('Content-Security-Policy').includes(`form-action 'self' ${new URL(redirectUri).origin}`));
 
@@ -71,6 +77,7 @@ function token(fields, status = 200, auth = basic) {
 }
 const exchange = { grant_type: 'authorization_code', code: authorizationCode, code_verifier: verifier, redirect_uri: redirectUri, resource };
 await token(exchange, 401, 'Basic ZmFrZTpmYWtl');
+await token({ ...exchange, redirect_uri: 'http://localhost:4567/callback' }, 400);
 await token({ ...exchange, code_verifier: randomBytes(32).toString('base64url') }, 400);
 await token({ ...exchange, resource: origin + '/api' }, 400);
 const exchanges = await Promise.all([token(exchange, [200, 400]), token(exchange, [200, 400])]);

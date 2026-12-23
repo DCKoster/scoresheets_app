@@ -5,7 +5,8 @@ export const MCP_SCOPE = 'scoresheets:read';
 const accessSeconds = 3600;
 const refreshSeconds = 30 * 24 * 3600;
 const codeSeconds = 300;
-const stableRedirect = 'https://chatgpt.com/connector_platform_oauth_redirect';
+// Exact HTTPS callbacks of the hosted connectors: ChatGPT and Claude.ai.
+const defaultRedirects = ['https://chatgpt.com/connector_platform_oauth_redirect', 'https://claude.ai/api/mcp/auth_callback'];
 const encoder = new TextEncoder();
 const randomToken = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const tokenFormat = /^[a-f0-9]{64}$/;
@@ -16,11 +17,24 @@ export function mcpConfig(env, url) {
   const origin = env.MCP_ORIGIN || url.origin;
   if (origin !== url.origin || !env.DB || !env.MCP_CLIENT_ID || !(env.MCP_CLIENT_SECRET?.length >= 32)) return null;
   if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return null;
-  const redirectUri = env.MCP_REDIRECT_URI || stableRedirect;
-  // Only an exact, pre-registered HTTPS callback is supported.
-  const redirect = URL.canParse(redirectUri) && new URL(redirectUri);
-  if (!redirect || redirect.protocol !== 'https:' || redirect.hash || redirect.username || redirect.password) return null;
-  return { origin, resource: origin + '/mcp', clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, redirectUri };
+  // MCP_REDIRECT_URI optionally replaces the defaults with a comma-separated list of exact HTTPS callbacks.
+  const redirectUris = env.MCP_REDIRECT_URI ? env.MCP_REDIRECT_URI.split(',').map((value) => value.trim()).filter(Boolean) : defaultRedirects;
+  if (!redirectUris.length || !redirectUris.every((value) => {
+    const redirect = URL.canParse(value) && new URL(value);
+    return redirect && redirect.protocol === 'https:' && !redirect.hash && !redirect.username && !redirect.password && redirect.href === value;
+  })) return null;
+  return { origin, resource: origin + '/mcp', clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, redirectUris };
+}
+
+// Exact registered HTTPS callbacks, plus the loopback callback of native clients such as Claude Code
+// (http://localhost:<any port>/callback, RFC 8252 section 7.3). Tokens still require the client secret.
+export function allowedRedirect(config, value) {
+  if (typeof value !== 'string') return false;
+  if (config.redirectUris.includes(value)) return true;
+  const redirect = URL.canParse(value) && new URL(value);
+  return Boolean(redirect) && redirect.href === value && redirect.protocol === 'http:'
+    && ['localhost', '127.0.0.1'].includes(redirect.hostname) && redirect.port !== ''
+    && redirect.pathname === '/callback' && !redirect.search && !redirect.hash && !redirect.username && !redirect.password;
 }
 
 export function protectedResource(config) {
@@ -80,20 +94,20 @@ function consentPage(parameters, config, error = '', status = 200) {
   return new Response(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Connect Scoresheets</title>
 <style>body{font:16px system-ui,sans-serif;background:#f4f6f8;color:#18212b;margin:0;padding:24px}main{max-width:440px;margin:8vh auto;background:white;padding:28px;border-radius:12px;border:1px solid #d5dce3}h1{font-size:24px;margin-top:0}label{display:block;margin:16px 0 6px;font-weight:600}input:not([type=hidden]),button{box-sizing:border-box;width:100%;padding:12px;border:1px solid #9aa8b5;border-radius:6px;font:inherit}button{margin-top:20px;background:#1f5c48;color:white;border:0;cursor:pointer}button[name=deny]{margin-top:8px;background:white;color:#18212b;border:1px solid #9aa8b5}.error{color:#a12727}</style></head>
-<body><main><h1>Connect Scoresheets to ChatGPT</h1><p>Allow read-only access to the private groups, scores, players and statistics synced to your Scoresheets account.</p>
+<body><main><h1>Connect Scoresheets</h1><p>Allow read-only access to the private groups, scores, players and statistics synced to your Scoresheets account.</p>
 ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
 <form action="/api/mcp/authorize" method="post">${fields}<label for="username">Username</label><input id="username" name="username" autocomplete="username" required maxlength="80"><label for="code">Login code</label><input id="code" name="code" type="password" autocomplete="current-password" required maxlength="32"><button type="submit">Connect</button><button type="submit" name="deny" value="1" formnovalidate>Cancel</button></form></main></body></html>`, {
     status,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${new URL(config.redirectUri).origin}; frame-ancestors 'none'; base-uri 'none'`,
+      'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${new URL(parameters.redirect_uri).origin}; frame-ancestors 'none'; base-uri 'none'`,
       'Referrer-Policy': 'same-origin',
     },
   });
 }
 
 function authorizationRedirect(parameters, config, result) {
-  const callback = new URL(config.redirectUri);
+  const callback = new URL(parameters.redirect_uri);
   for (const [name, value] of Object.entries({ ...result, iss: config.origin })) callback.searchParams.set(name, value);
   if (parameters.state !== undefined) callback.searchParams.set('state', parameters.state);
   return new Response(null, { status: 303, headers: { Location: callback.href, 'Referrer-Policy': 'no-referrer' } });
@@ -104,11 +118,11 @@ async function authorize(request, db, config, url) {
   if (request.method === 'POST' && request.headers.get('Origin') !== config.origin) return oauthError('invalid_request', 403);
   const input = request.method === 'GET' ? url.searchParams : await form(request);
   if (new Set(input.keys()).size !== [...input.keys()].length) return oauthError('invalid_request');
-  if (input.get('client_id') !== config.clientId || input.get('redirect_uri') !== config.redirectUri) return oauthError('invalid_request');
+  if (input.get('client_id') !== config.clientId || !allowedRedirect(config, input.get('redirect_uri'))) return oauthError('invalid_request');
   const state = input.get('state');
   if (state !== null && state.length > 1024) return oauthError('invalid_request');
   const parameters = {
-    client_id: config.clientId, redirect_uri: config.redirectUri, response_type: 'code',
+    client_id: config.clientId, redirect_uri: input.get('redirect_uri'), response_type: 'code',
     resource: config.resource, scope: MCP_SCOPE, code_challenge_method: 'S256',
     code_challenge: input.get('code_challenge') ?? '', ...(state === null ? {} : { state }),
   };
@@ -134,7 +148,7 @@ async function authorize(request, db, config, url) {
       code_fingerprint, code_expires_at, refresh_expires_at)
       SELECT ?, u.id, ?, ?, ?, ?, ?, ?, ?, ? FROM login_sessions s JOIN users u ON u.id = s.user_id
       WHERE s.fingerprint = ? AND s.expires_at > ? AND u.role = 'owner' AND u.status = 'active'`,
-    crypto.randomUUID(), config.clientId, config.resource, MCP_SCOPE, config.redirectUri, parameters.code_challenge,
+    crypto.randomUUID(), config.clientId, config.resource, MCP_SCOPE, parameters.redirect_uri, parameters.code_challenge,
     await digest(code), time + codeSeconds * 1000, time + refreshSeconds * 1000, authenticated.fingerprint, time),
     bind(db, 'DELETE FROM login_sessions WHERE fingerprint = ?', authenticated.fingerprint),
     bind(db, 'DELETE FROM mcp_grants WHERE refresh_expires_at <= ? OR (code_fingerprint IS NOT NULL AND code_expires_at <= ?)', time, time),
@@ -178,9 +192,9 @@ async function exchange(db, config, input) {
   if (grantType === 'authorization_code') {
     const code = input.get('code');
     const verifier = input.get('code_verifier');
-    if (!tokenFormat.test(code ?? '') || !verifierFormat.test(verifier ?? '') || input.get('redirect_uri') !== config.redirectUri) return oauthError('invalid_grant');
+    if (!tokenFormat.test(code ?? '') || !verifierFormat.test(verifier ?? '') || !allowedRedirect(config, input.get('redirect_uri'))) return oauthError('invalid_grant');
     predicate = 'code_fingerprint = ? AND code_expires_at > ? AND code_challenge = ? AND redirect_uri = ?';
-    values = [await digest(code), time, await pkceChallenge(verifier), config.redirectUri];
+    values = [await digest(code), time, await pkceChallenge(verifier), input.get('redirect_uri')];
   } else if (grantType === 'refresh_token') {
     const refresh = input.get('refresh_token');
     if (!tokenFormat.test(refresh ?? '')) return oauthError('invalid_grant');
